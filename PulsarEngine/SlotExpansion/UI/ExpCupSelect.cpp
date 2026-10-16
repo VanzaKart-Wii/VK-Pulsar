@@ -228,7 +228,7 @@ void ExpCupSelect::UpdateCupData(PulsarCupId pulsarCupId, LayoutUIControl& contr
         const PulsarId firstTrack = CupsConfig::sInstance->ConvertTrack_PulsarCupToTrack(pulsarCupId, 0);
         const u32 trackCup = CupsConfig::ConvertCup_PulsarIdToRealId(CupsConfig::ConvertCup_PulsarTrackToCup(firstTrack));
         wchar_t cupName[0x20];
-        swprintf(cupName, 0x20, L"Cup %d", realCupId + 1);
+        swprintf(cupName, 0x20, L"%d", realCupId + 1); //just the number, as the pack names its cups
         info.strings[0] = cupName;
         if (CupsConfig::IsReg(firstTrack)) snprintf(tplName, 0x20, "tt_cup_icon_%s_00.tpl", &cupTPLs[trackCup][8]);
         else snprintf(tplName, 0x20, "icon_%03d.tpl", trackCup % System::sInstance->GetInfo().GetCupIconCount());
