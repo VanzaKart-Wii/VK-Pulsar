@@ -191,6 +191,10 @@ enum BMG {
     BMG_KO_RACEEND_QUIT = 0x286b,
     BMG_KO_TIE = 0x286c,
 
+    //Time trial pause buttons with save states on (UI/SaveStatesPause.cpp), in Race.bmg of RaceAssets.szs
+    BMG_SAVESTATE_SAVE = 0x286d,
+    BMG_SAVESTATE_LOAD = 0x286e,
+
     //Transmission select. These five need matching entries in the pack's Common.bmg; without them
     //the page still works but comes up with blank labels. Inside comes first because it is the
     //upper button on the page.

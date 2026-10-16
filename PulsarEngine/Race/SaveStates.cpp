@@ -9,15 +9,10 @@
 #include <MarioKartWii/Item/ItemPlayer.hpp>
 #include <MarioKartWii/Race/RaceData.hpp>
 #include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
-#include <MarioKartWii/UI/Page/RaceHUD/RaceHUD.hpp>
-#include <MarioKartWii/UI/Section/SectionMgr.hpp>
-#include <MarioKartWii/Input/ControllerHolder.hpp>
 #include <Settings/Settings.hpp>
 
 namespace Pulsar {
 namespace SaveStates {
-
-static const u32 framesToLoad = 60;
 
 struct WheelState {
     u8 physics[0x24];
@@ -55,20 +50,26 @@ struct State {
 static State sState;
 static bool sHasState = false;
 static bool sWasUsed = false;
-static u32 sFramesHeld = 0;
+static Request sRequest = REQUEST_NONE;
 
 bool WasUsed() { return sWasUsed; }
+bool HasState() { return sHasState; }
+void SetRequest(Request request) { sRequest = request; }
 
 static void Reset() {
     sHasState = false;
     sWasUsed = false;
-    sFramesHeld = 0;
+    sRequest = REQUEST_NONE;
 }
 static RaceLoadHook ResetOnRaceLoad(Reset);
 
-static bool GetPlayer(u8& playerId) {
+bool IsEnabled() {
     if(Settings::Mgr::Get().GetUserSettingValue(Settings::SETTINGSTYPE_LANGUAGE, RADIO_SAVESTATES) != SAVESTATES_ENABLED) return false;
-    if(System::sInstance->IsContext(PULSAR_MODE_OTT)) return false;
+    return !System::sInstance->IsContext(PULSAR_MODE_OTT);
+}
+
+static bool GetPlayer(u8& playerId) {
+    if(!IsEnabled()) return false;
     const Racedata* racedata = Racedata::sInstance;
     const Raceinfo* raceinfo = Raceinfo::sInstance;
     if(racedata == nullptr || raceinfo == nullptr || raceinfo->stage != RACESTAGE_RACE) return false;
@@ -191,47 +192,16 @@ static void Load(u8 playerId) {
     sWasUsed = true;
 }
 
-static bool IsButtonHeld() {
-    const Input::RealControllerHolder* controllerHolder = SectionMgr::sInstance->pad.padInfos[0].controllerHolder;
-    if(controllerHolder == nullptr || controllerHolder->curController == nullptr) return false;
-    const u16 inputs = controllerHolder->inputStates[0].buttonRaw;
-    switch(controllerHolder->curController->GetType()) {
-        case WHEEL:
-        case NUNCHUCK:
-            return (inputs & WPAD::WPAD_BUTTON_MINUS) != 0;
-        case CLASSIC:
-            return (inputs & WPAD::WPAD_CL_BUTTON_MINUS) != 0;
-        default:
-            return (inputs & PAD::PAD_BUTTON_Y) != 0;
-    }
-}
-
-static void PlayFeedback(SoundIDs soundId) {
-    Pages::RaceHUD* hud = Pages::RaceHUD::sInstance;
-    if(hud != nullptr) hud->PlaySound(soundId, -1);
-}
-
+//The pause buttons (UI/SaveStatesPause.cpp) only leave a request: it is carried out on the next race frame, where the
+//kart is updated, so a state is saved and loaded at the same point of the frame whether the race was paused or not.
 static void Update() {
+    const Request request = sRequest;
+    if(request == REQUEST_NONE) return;
     u8 playerId;
-    if(!GetPlayer(playerId)) {
-        sFramesHeld = 0;
-        return;
-    }
-    if(IsButtonHeld()) {
-        if(sFramesHeld < framesToLoad) ++sFramesHeld;
-        return;
-    }
-    if(sFramesHeld == 0) return;
-    const bool load = sFramesHeld >= framesToLoad;
-    sFramesHeld = 0;
-    if(!load) {
-        Save(playerId);
-        PlayFeedback(SOUND_ID_SMALL_HIGH_NOTE);
-    }
-    else if(sHasState) {
-        Load(playerId);
-        PlayFeedback(SOUND_ID_BACK_PRESS);
-    }
+    if(!GetPlayer(playerId)) return;
+    sRequest = REQUEST_NONE;
+    if(request == REQUEST_SAVE) Save(playerId);
+    else if(sHasState) Load(playerId);
 }
 static RaceFrameHook UpdateSaveStates(Update);
 
