@@ -5,16 +5,19 @@
 namespace Pulsar {
 namespace Players24 {
 
-static const u32 emptyHandle[2] ={ 0, 0 };
-static void CheckEffectHandle(HookRegs& regs, u32) {
-    if(regs.gpr[3] < 0x80000000) regs.gpr[3] = reinterpret_cast<u32>(emptyHandle);
+static void* GetEffectPtr(const u32* handle) {
+    if(reinterpret_cast<u32>(handle) < 0x80000000) return nullptr;
+    u32* object = reinterpret_cast<u32*>(handle[1]);
+    if(object == nullptr || object[2] != handle[0]) return nullptr;
+    return object;
 }
 
-static const HookPatch hooks[] ={
-    { 0x800375f0, 0x80830004, CheckEffectHandle, true },
+static void* unusedTrampoline;
+static const FuncHook funcs[] ={
+    { 0x800375f0, 0x80830004, reinterpret_cast<const void*>(GetEffectPtr), &unusedTrampoline },
 };
-static PatchSet effectHandleSet("Effect handle", nullptr, 0, nullptr, 0, nullptr, 0, hooks, P24_COUNT(hooks),
-    nullptr, 0, true);
+static PatchSet effectHandleSet("Effect handle", nullptr, 0, nullptr, 0, nullptr, 0, nullptr, 0,
+    funcs, P24_COUNT(funcs), true);
 
 }
 }
