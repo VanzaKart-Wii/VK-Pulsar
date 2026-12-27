@@ -55,12 +55,13 @@ public:
 class ExpCharacterSelect : public Pages::CharacterSelect {
 public:
     ExpCharacterSelect();
+    void OnActivate() override;
     void BeforeControlUpdate() override;
     void OnStartPress(u32 hudSlotId) override {
         if(hudSlotId == 0) RandomizeCombo();
     }
-    CharacterId randomizedCharIdx[2];
-    CharacterId rolledCharIdx[2];
+    CharacterId randomizedCharIdx[4]; //one per local player, START also works in the offline menus with up to 4
+    CharacterId rolledCharIdx[4];
     s32 rouletteCounter;
 
 };
@@ -85,9 +86,10 @@ public:
 class ExpMultiKartSelect : public Pages::MultiKartSelect {
 public:
     ExpMultiKartSelect();
+    void OnActivate() override;
     void BeforeControlUpdate() override;
     s32 rouletteCounter;
-    u32 rolledKartPos[2]; //from 0 to 11
+    u32 rolledKartPos[4]; //from 0 to 11
 };
 
 }//namespace UI

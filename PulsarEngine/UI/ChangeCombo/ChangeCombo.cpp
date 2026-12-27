@@ -161,10 +161,9 @@ static void RandomizeCombo() {
         ExpMultiKartSelect* multiKartSelect = section->Get<ExpMultiKartSelect>();
         if(multiKartSelect != nullptr) {
             multiKartSelect->rouletteCounter = ExpVR::randomDuration;
-            multiKartSelect->rolledKartPos[0] = randomizedKartPos;
             u32 options = 12;
             if(IsBattle()) options = 2;
-            multiKartSelect->rolledKartPos[1] = random.NextLimited(options);
+            multiKartSelect->rolledKartPos[hudId] = random.NextLimited(options);
             multiKartSelect->controlsManipulatorManager.inaccessible = true;
         }
     }
@@ -238,10 +237,17 @@ kmCall(0x8062eb88, AddChangeComboPages); //0x66
 kmCall(0x8062ec18, AddChangeComboPages); //0x67
 
 ExpCharacterSelect::ExpCharacterSelect() : rouletteCounter(-1) {
-    randomizedCharIdx[0] = CHARACTER_NONE;
-    randomizedCharIdx[1] = CHARACTER_NONE;
-    rolledCharIdx[0] = CHARACTER_NONE;
-    rolledCharIdx[1] = CHARACTER_NONE;
+    for(int hudId = 0; hudId < 4; ++hudId) {
+        randomizedCharIdx[hudId] = CHARACTER_NONE;
+        rolledCharIdx[hudId] = CHARACTER_NONE;
+    }
+}
+
+//The counter stays at 0 after the roulette, for the drift page. Coming back here with it, BeforeControlUpdate clicked the
+//character again and the back button of the kart page seemed dead
+void ExpCharacterSelect::OnActivate() {
+    if(this->rouletteCounter == 0) this->rouletteCounter = -1;
+    Pages::CharacterSelect::OnActivate();
 }
 
 void ExpCharacterSelect::BeforeControlUpdate() {
@@ -263,7 +269,7 @@ void ExpCharacterSelect::BeforeControlUpdate() {
             this->ctrlMenuCharSelect.GetButtonDriver(prevChar)->HandleDeselect(hudId, -1);
             CtrlMenuCharacterSelect::ButtonDriver* nextButton = this->ctrlMenuCharSelect.GetButtonDriver(rolledCharIdx[hudId]);
             nextButton->HandleSelect(hudId, -1);
-            nextButton->Select(0);
+            nextButton->Select(hudId);
             //array[prevChar].HandleDeselect(0, -1);
             //array[this->rolledCharIdx].HandleSelect(0, -1);
 
@@ -329,8 +335,12 @@ ButtonMachine* ExpKartSelect::GetKartButton(u32 idx) const {
 }
 
 ExpMultiKartSelect::ExpMultiKartSelect() : rouletteCounter(-1) {
-    rolledKartPos[0] = -1;
-    rolledKartPos[1] = -1;
+    for(int hudId = 0; hudId < 4; ++hudId) rolledKartPos[hudId] = -1;
+}
+
+void ExpMultiKartSelect::OnActivate() { //as ExpCharacterSelect::OnActivate
+    if(this->rouletteCounter == 0) this->rouletteCounter = -1;
+    Pages::MultiKartSelect::OnActivate();
 }
 
 void ExpMultiKartSelect::BeforeControlUpdate() {
@@ -351,6 +361,7 @@ void ExpMultiKartSelect::BeforeControlUpdate() {
         }
             else if(roulette == 0) {
             this->arrows[hudId].HandleClick(hudId, -1);
+            if(SectionMgr::sInstance->curSection->pages[PAGE_VOTE] == nullptr) continue; //offline, the game's own next page: the drift
             this->nextPageId = PAGE_VOTE;
             this->EndStateAnimated(0, 0.0f);
         }

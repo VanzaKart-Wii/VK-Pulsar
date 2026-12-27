@@ -42,13 +42,20 @@ private:
     void OnButtonSelect(PushButton& button, u32 hudSlotId);
     void OnButtonDeselect(PushButton& button, u32 hudSlotId) {}
     void OnYesNoClick(u32 choice, PushButton& button);
+    //The pack's two rows of 6, or three rows of 8 from the same variants in a 24 players room
+    void PlaceMiis(bool is24);
 
-    PushButton miis[12];
+    //A Mii per player: 24 in the 24 players rooms (Race/Players24/Online24.hpp), one per console
+    static const u32 maxMiis = 24;
+    u32 miiCount; //made
+    u32 shownMiis; //this room's, decided when the page opens
+    PushButton miis[maxMiis];
+    PositionAndScale miiTransforms[maxMiis][4]; //as loaded, for PlaceMiis
     MiiName name;
 
     MiiGroup* miiGroup;
-    int miiIdx[12];
-    int aidIdx[12];
+    int miiIdx[maxMiis];
+    int aidIdx[maxMiis];
     int playerCount;
 
     int selectedIdx;

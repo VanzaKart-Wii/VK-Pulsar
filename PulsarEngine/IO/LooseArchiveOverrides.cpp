@@ -15,6 +15,7 @@
 #include <kamek.hpp>
 #include <PulsarSystem.hpp>
 #include <IO/LooseArchiveOverrides.hpp>
+#include <IO/MyStuff.hpp>
 #include <Settings/Settings.hpp>
 #include <include/c_stdio.h>
 #include <include/c_stdlib.h>
@@ -199,6 +200,7 @@ static char sModsRootPath[OVERRIDE_MAX_PATH] = "/My Stuff";
 static bool sOverrideCacheStateInitialized = false;
 static bool sCachedLooseOverridesEnabled = false;
 static char sCachedModFolder[OVERRIDE_MAX_PATH] = "";
+static const char* sCachedModsRoot = kModsRoot;
 static char sLastUIArchiveBase[32] = "";
 static LooseOverrideScratch sLooseOverrideScratch = {};
 
@@ -206,6 +208,14 @@ static LooseOverrideScratch sLooseOverrideScratch = {};
 static bool AreLooseArchiveOverridesEnabled() {
     if (!Settings::Mgr::IsCreated()) return false;
     return Settings::Mgr::Get().GetUserSettingValue(Settings::SETTINGSTYPE_LANGUAGE, RADIO_PATCHES) == PATCHES_ENABLED;
+}
+
+// The folder of the My Stuff setting; with it off, the one of the XML's or the launcher's own option.
+static const char* GetModsRoot() {
+    const u32 mode = MyStuff::GetMode();
+    if (mode == MYSTUFF_PACK) return "/MyStuffPack";
+    if (mode == MYSTUFF_CTGP) return "/MyStuffCTGP";
+    return kModsRoot;
 }
 
 static bool EndsWithIgnoreCase(const char* str, const char* suffix) {
@@ -406,7 +416,7 @@ static const char* GetRelativePath(u32 sourcePathOffset) {
 static bool BuildStoredOverridePath(u32 sourcePathOffset, char* outPath, u32 outSize) {
     const char* relativePath = GetRelativePath(sourcePathOffset);
     if (relativePath == nullptr) return false;
-    return BuildOverridePathWithRoot(kModsRoot, relativePath, nullptr, outPath, outSize);
+    return BuildOverridePathWithRoot(GetModsRoot(), relativePath, nullptr, outPath, outSize);
 }
 
 static bool DecodeStoredOverrideRelativePath(u32 sourcePathOffset, char* decodedPath, u32 decodedSize) {
@@ -1107,7 +1117,7 @@ static void BuildArchiveFileSlotCapacities(const U8Node* nodes, u32 nodeCount, u
 static void ResetModsRootCache() {
     sModsRootChecked = false;
     sModsRootPresent = false;
-    SetModsRootPath(kModsRoot);
+    SetModsRootPath(GetModsRoot());
 }
 
 static void InvalidateOverrideIndices() {
@@ -1136,12 +1146,16 @@ static void RefreshOverrideCacheState() {
     if (!sOverrideCacheStateInitialized) {
         CopyPath(sCachedModFolder, sizeof(sCachedModFolder), modFolder);
         sCachedLooseOverridesEnabled = looseOverridesEnabled;
+        sCachedModsRoot = GetModsRoot();
         sOverrideCacheStateInitialized = true;
         return;
     }
 
-    if (sCachedLooseOverridesEnabled != looseOverridesEnabled || strcmp(sCachedModFolder, modFolder) != 0) {
+    const char* modsRoot = GetModsRoot();
+    if (sCachedLooseOverridesEnabled != looseOverridesEnabled || sCachedModsRoot != modsRoot ||
+        strcmp(sCachedModFolder, modFolder) != 0) {
         InvalidateOverrideIndices();
+        sCachedModsRoot = modsRoot;
         CopyPath(sCachedModFolder, sizeof(sCachedModFolder), modFolder);
         sCachedLooseOverridesEnabled = looseOverridesEnabled;
     }
@@ -1195,6 +1209,7 @@ static bool ShouldProbeSDModsPath() {
 
 static bool GetSDModsRootPath(char* outPath, u32 outSize) {
     if (!HasBuffer(outPath, outSize)) return false;
+    if (MyStuff::GetMode() == MYSTUFF_CTGP) return false; // the folder below is the pack's
 
     const System* system = System::sInstance;
     if (system == nullptr) return false;
@@ -1320,7 +1335,7 @@ static bool ModsRootExists() {
 
     // Probe once; DVD uses `/patches`, SD/Dolphin can resolve to the mod folder.
     sModsRootChecked = true;
-    SetModsRootPath(kModsRoot);
+    SetModsRootPath(GetModsRoot());
     u32 modsIndex = 0;
     u32 modsEnd = 0;
     sModsRootPresent = FindModsDirInFST(modsIndex, modsEnd);
@@ -1783,7 +1798,7 @@ static bool ScanModdingArchiveFile(ScanBuildState& state, u32 maxTaggedCount, u3
     if (!TryParseModdingArchiveName(relativePath, archiveTagLower, sizeof(archiveTagLower))) return false;
 
     char fullPath[OVERRIDE_MAX_PATH];
-    if (!BuildOverridePathWithRoot(kModsRoot, relativePath, nullptr, fullPath, sizeof(fullPath))) return false;
+    if (!BuildOverridePathWithRoot(GetModsRoot(), relativePath, nullptr, fullPath, sizeof(fullPath))) return false;
 
     EGG::Heap* heap = GetOverridesHeap();
     if (heap == nullptr) heap = RKSystem::mInstance.EGGRootMEM2;
@@ -1942,7 +1957,7 @@ static bool FindModsDirInFST(u32& outIndex, u32& outEnd) {
     const FSTEntry* entries = static_cast<const FSTEntry*>(OS::BootInfo::mInstance.FSTLocation);
     const u32 entryCount = entries[0].size;
     if (entryCount == 0) return false;
-    return ResolveFSTDirByPath(kModsRoot, entryCount, outIndex, outEnd);
+    return ResolveFSTDirByPath(GetModsRoot(), entryCount, outIndex, outEnd);
 }
 
 static void ScanModsDirDVD(ScanBuildState& state, u32 maxTaggedCount, u32 maxWholeFileCount, u32 maxBRSARCount) {
@@ -1950,7 +1965,7 @@ static void ScanModsDirDVD(ScanBuildState& state, u32 maxTaggedCount, u32 maxWho
     u32 modsEnd = 0;
     if (!FindModsDirInFST(modsIndex, modsEnd)) return;
 
-    SetModsRootPath(kModsRoot);
+    SetModsRootPath(GetModsRoot());
     sModsRootPresent = true;
 
     const FSTEntry* fst = static_cast<const FSTEntry*>(OS::BootInfo::mInstance.FSTLocation);
@@ -2541,9 +2556,14 @@ static bool IsFileExtensionSZS(const char* path) {
 static s32 ConvertPathToEntryNumWithLooseOverride(const char* path) {
     if (path == nullptr) return -1;
 
+    const s32 ownEntryNum = MyStuff::FindEntryNum(path);
+    if (ownEntryNum >= 0) return ownEntryNum;
+
     char resolvedPath[OVERRIDE_MAX_PATH];
     const char* finalPath = ResolveWholeFileOverride(path, resolvedPath, sizeof(resolvedPath), nullptr);
-    return DVD::ConvertPathToEntryNum(finalPath);
+    const s32 entryNum = DVD::ConvertPathToEntryNum(finalPath);
+    // The launcher's index comes from the SD card, which can have files the XML didn't show to the game.
+    return entryNum < 0 && finalPath != path ? DVD::ConvertPathToEntryNum(path) : entryNum;
 }
 kmCall(0x800910b4, ConvertPathToEntryNumWithLooseOverride);
 kmCall(0x8009130c, ConvertPathToEntryNumWithLooseOverride);

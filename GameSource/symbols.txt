@@ -523,6 +523,7 @@ CancelThread__2OSFPQ22OS6Thread = 0x801aa1d4
 DetachThread__2OSFPQ22OS6Thread = 0x801aa4ec
 OSResumeThread = 0x801aa58c
 SleepThread__2OSFPQ22OS11ThreadQueue = 0x801aa9b8
+OSSleepTicks = 0x801aaca8
 GetTime__2OSFv = 0x801aad5c
 OSGetTime = 0x801aad5c
 GetTick__2OSFv = 0x801aad74
@@ -666,6 +667,8 @@ SetMtx__Q23EGG6EffectFPQ23EGG9Matrix34f = 0x80223d80
 Update__Q23EGG6EffectFv = 0x80223f58
 
 #Heap
+AllocFromExpHeapEx__3MEMFPQ23MEM9iHeapHeadUii = 0x80198d88
+FreeToExpHeap__3MEMFPQ23MEM9iHeapHeadPv = 0x80199038
 Create__Q23EGG7ExpHeapFiPQ23EGG4HeapUs = 0x80226ac8
 SetHeapsGroupId__12ExpHeapGroupFUi = 0x80009bc0
 getTotalFreeSize__Q23EGG7ExpHeapFv = 0x80226c88
@@ -2134,8 +2137,15 @@ Update__Q26Lakitu7ManagerFv = 0x8071e6c0
 IsCPU__16KartAIControllerCFv = 0x8072624c
 
 #GlobeMgr
+GetCountry__13SystemManagerCFRUib = 0x8000af78
+GetLatitude__13SystemManagerCFRUsb = 0x8000afec
+GetLongitude__13SystemManagerCFRUsb = 0x8000b0a0
+SetPosition__8GlobeMgrFUiff = 0x80750808
+Update__8GlobeMgrFv = 0x80750344
+SetMii__8GlobeMgrFRC3Mii = 0x807509a0
 DisplayMii__8GlobeMgrFv = 0x807509b4
 ResetGlobeMii__8GlobeMgrFv = 0x807509d0
+IsMiiShown__8GlobeMgrFv = 0x807507fc
 sInstance__8GlobeMgr = 0x809c2cb8
 
 #Entity
@@ -2922,3 +2932,6 @@ ItemCheat= 0x807EF0EC
 ItemWheel= 0x807E4B88
 PageLoadHookPatch = 0x80601C5C
 RaceLoadHookPatch = 0x80554728
+recvfrom = 0x800f1340
+LoadGhostGroupAsync__Q25RKSYS3MgrFUiR10GhostGroup = 0x80549dac
+Reset__16MenuKartModelMgrFUc = 0x808332e8

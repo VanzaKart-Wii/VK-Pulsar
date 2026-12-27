@@ -5,6 +5,9 @@
 #include <UI/UI.hpp>
 #include <Race/Players24/Online24.hpp>
 #include <Network/PacketExpansion.hpp>
+#include <Race/Players24/Players24.hpp>
+
+extern "C" void OSReport(const char* format, ...);
 
 
 namespace Pulsar {
@@ -16,8 +19,10 @@ const char* TeamSelect::border = "border";
 const char* TeamSelect::miiBg = "bg";
 
 TeamSelect::TeamSelect() {
-    //Decided when the room's section is made, before the room exists: 24 rows if the host can open one of 24
-    rowCount = Players24::CanHostRoom24() ? maxRows : 12;
+    //Made when the room's section is: the "VS Players" setting can still change before the room opens (it did, and
+    //the page of a 24 players room had 12 rows), so 24 whenever there can be 24, PlaceRows deciding when it opens
+    rowCount = Players24::IsReady() ? maxRows : 12;
+    shownRows = 12;
     hasBackButton = true;
     externControlCount = 0;
     internControlCount = rowCount * 2 + 2;
@@ -81,6 +86,14 @@ void TeamSelect::BeforeEntranceAnimations() {
     this->toggle.SetMessage(bmgId);
     this->isLocked = false;
 
+    const bool is24 = this->rowCount > 12 && Players24::IsHostingRoom24();
+    this->shownRows = is24 ? this->rowCount : 12;
+    this->PlaceRows(is24);
+    u8 teamsArrayIdxs[maxRows];
+    u8 miiIdxs[maxRows];
+    OSReport("[VK 24P] team page: %d rows, %d players (24 players room: %d)\n", this->shownRows,
+        GetEntries(teamsArrayIdxs, miiIdxs, maxRows), is24);
+
     for(int idx = 0; idx < this->rowCount; ++idx) {
         this->miis[idx].animator.GetAnimationGroupById(0).PlayAnimationAtFrameAndDisable(0, 0.0f);
     }
@@ -132,13 +145,13 @@ u32 TeamSelect::GetEntries(u8* teamsArrayIdxs, u8* miiIdxs, u32 maxCount) {
 void TeamSelect::BeforeControlUpdate() {
     u8 teamsArrayIdxs[maxRows];
     u8 miiIdxs[maxRows];
-    const u32 count = GetEntries(teamsArrayIdxs, miiIdxs, this->rowCount);
+    const u32 count = GetEntries(teamsArrayIdxs, miiIdxs, this->shownRows);
 
     int idx = 0;
     for(; idx < count; ++idx) {
         const u8 team = this->teams[teamsArrayIdxs[idx]];
         LayoutUIControl& mii = this->miis[idx];
-        const bool hasMii = this->miiGroup->GetMii(miiIdxs[idx]) != nullptr;
+        const bool hasMii = miiIdxs[idx] < maxRows && this->miiGroup->GetMii(miiIdxs[idx]) != nullptr;
         if(hasMii) {
             mii.SetMiiPane("chara", *this->miiGroup, miiIdxs[idx], 2);
             mii.SetMiiPane("chara_shadow", *this->miiGroup, miiIdxs[idx], 2);
@@ -166,25 +179,35 @@ void TeamSelect::BeforeControlUpdate() {
 }
 
 /*
-24 rows: four columns of 6, from the row variants of the first column (Arrow0-5, Mii0-5 at x -200, a row every 54
-from y 140) moved and scaled to 0.62, like the 24 players results (Race/Players24/ResultsPorts.cpp). The rows end
-above the name and the toggle (y -125 and -165). The control's four transforms at +4, the third being the
-animation's delta, which stays.
+24 rows: four columns of 6, from the pack's left column (Arrow0-5 and Mii0-5, a row every 54), moved and scaled to
+0.8. The screen is 608 wide whatever the TV (16:9 stretches it): the left column's Mii and arrow (controls at x -251
+and -200, about 90 wide together) go around x -228, the columns around -225, -75, 75 and 225, a row every 46 from the
+first. Mii and arrow keep their places in the
+row. The control's four transforms, the third being the animation's delta, which stays; 12 rows put back what was
+loaded.
 */
-void TeamSelect::PlaceRow24(LayoutUIControl& control, u32 idx) {
-    static const float columnX[4] ={ -315.0f, -105.0f, 105.0f, 315.0f };
-    const float scale = 0.62f;
-    const float x = columnX[idx / 6];
-    const float y = 150.0f - 44.0f * (idx % 6);
-    PositionAndScale* transforms = control.positionAndscale;
-    const float baseX = transforms[0].position.x;
-    const float baseY = transforms[0].position.y;
-    for(int i = 0; i < 4; ++i) {
-        if(i == 2) continue;
-        transforms[i].position.x = x + (transforms[i].position.x - baseX) * scale;
-        transforms[i].position.y = y + (transforms[i].position.y - baseY) * scale;
-        transforms[i].scale.x *= scale;
-        transforms[i].scale.z *= scale; //Vec2 is x, z
+void TeamSelect::PlaceRows(bool is24) {
+    static const float columnX[4] ={ -225.0f, -75.0f, 75.0f, 225.0f };
+    const float loadedColumnX = -228.0f;
+    const float scale = 0.8f;
+    for(u32 idx = 0; idx < this->rowCount; ++idx) {
+        const u32 row = idx % 6;
+        LayoutUIControl* controls[2] ={ &this->arrows[idx], &this->miis[idx] };
+        const PositionAndScale* loaded[2] ={ this->arrowTransforms[is24 ? row : idx], this->miiTransforms[is24 ? row : idx] };
+        const float x = columnX[(idx / 6) & 3];
+        const float loadedRowY = this->miiTransforms[row][0].position.y;
+        const float y = this->miiTransforms[0][0].position.y - 46.0f * row;
+        for(int c = 0; c < 2; ++c) {
+            PositionAndScale* transforms = controls[c]->positionAndscale;
+            for(int i = 0; i < 4; ++i) {
+                if(i == 2) continue;
+                const PositionAndScale& base = loaded[c][i];
+                transforms[i].position.x = is24 ? x + (base.position.x - loadedColumnX) * scale : base.position.x;
+                transforms[i].position.y = is24 ? y + (base.position.y - loadedRowY) * scale : base.position.y;
+                transforms[i].scale.x = is24 ? base.scale.x * scale : base.scale.x;
+                transforms[i].scale.z = is24 ? base.scale.z * scale : base.scale.z; //Vec2 is x, z
+            }
+        }
     }
 }
 
@@ -193,12 +216,11 @@ UIControl* TeamSelect::CreateControl(u32 id) {
     const u32 count = this->controlCount;
     this->controlCount++;
     char variant[0x40];
-    const bool is24 = this->rowCount > 12;
     if(id < this->rowCount) {
         this->AddControl(count, this->arrows[id], 0);
-        snprintf(variant, 0x40, "Arrow%d", is24 ? id % 6 : id);
+        snprintf(variant, 0x40, "Arrow%d", id % 12);
         this->arrows[id].Load(UI::buttonFolder, "TeamArrow", variant, 1, 0, false);
-        if(is24) this->PlaceRow24(this->arrows[id], id);
+        memcpy(this->arrowTransforms[id], this->arrows[id].positionAndscale, sizeof(this->arrowTransforms[id]));
         this->arrows[id].buttonId = id;
         this->arrows[id].SetOnClickHandler(this->onArrowClickHandler, 0);
         this->arrows[id].SetOnSelectHandler(this->onArrowSelectHandler);
@@ -208,11 +230,11 @@ UIControl* TeamSelect::CreateControl(u32 id) {
         id = id - this->rowCount;
         this->AddControl(count, this->miis[id], 0);
         ControlLoader loader(&this->miis[id]);
-        snprintf(variant, 0x40, "Mii%d", is24 ? id % 6 : id);
+        snprintf(variant, 0x40, "Mii%d", id % 12);
         const char* brctr = "TeamMii";
         static const char* miiAnim[5] ={ "Translate", "TranslateRight", "TranslateLeft", nullptr, nullptr };
         loader.Load(UI::controlFolder, brctr, variant, miiAnim);
-        if(is24) this->PlaceRow24(this->miis[id], id);
+        memcpy(this->miiTransforms[id], this->miis[id].positionAndscale, sizeof(this->miiTransforms[id]));
         return &this->miis[id];
     }
     else if(id == this->rowCount * 2) {
@@ -244,7 +266,8 @@ void TeamSelect::OnArrowClick(PushButton& button, u32 hudSlotId) {
 }
 
 void TeamSelect::OnArrowSelect(PushButton& button, u32 hudSlotId) {
-    Mii* mii = this->miiGroup->GetMii(this->arrowMiiIdx[button.buttonId]);
+    const u8 miiIdx = this->arrowMiiIdx[button.buttonId];
+    Mii* mii = miiIdx < maxRows ? this->miiGroup->GetMii(miiIdx) : static_cast<Mii*>(nullptr);
     if(mii == nullptr) return; //a console of a 24 players room whose Mii isn't there
     this->text.miis[0] = mii;
     this->name.SetMessage(BMG_MII_NAME, &this->text);

@@ -25,10 +25,16 @@ static void BuildCustomSection(Section& section, SectionId id) {
 kmCall(0x80622088, BuildCustomSection);
 */
 
+//Settings/UI/RegionPage.cpp (its header pulls Menu.hpp, which does not build in this file)
+bool RegionPageAddInitialLayers(Section& section, SectionId id);
+void RegionPageReopenSettings(Section& section, SectionId id);
+
 static void AddCustomLayers(Section& section, SectionId id) {
+    if(RegionPageAddInitialLayers(section, id)) return;
     if(id < SECTION_P1_WIFI_FROOM_VS_VOTING || id > SECTION_P2_WIFI_FROOM_COIN_VOTING
         || !System::sInstance->IsContext(PULSAR_HAW)) section.AddInitialLayers(id);
     else section.AddPageLayer(PAGE_SELECT_STAGE_MGR);
+    RegionPageReopenSettings(section, id); //back from the Region page: the settings on top again
 }
 kmCall(0x8062213c, AddCustomLayers);
 

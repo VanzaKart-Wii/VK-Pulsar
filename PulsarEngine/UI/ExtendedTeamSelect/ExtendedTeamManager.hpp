@@ -33,8 +33,10 @@ class ExtendedTeamManager {
    public:
     //Vanilla team VS (racedata modeFlags). Offline the extended teams replace red/blue when the "Ext. Team" setting is on
     static const u32 TEAM_MODE_FLAG = 0x2;
-    //Every racer of an offline VS with 24 players (Race/Players24); online rooms keep 12
+    //Every racer of an offline VS with 24 players (Race/Players24), every console of a 24 players room
     static const u32 MAX_PLAYERS = 24;
+    //Aids of a room, for the ROOM packets (RKNet::ROOMHandler::toSendPackets)
+    static const u32 MAX_AIDS = 24;
 
     enum ExtendedROOMMessageType {
         MSG_TYPE_START_RACE = 0x81,
@@ -72,14 +74,10 @@ class ExtendedTeamManager {
         return this->players[idx].team;
     }
 
-    ExtendedTeamID GetPlayerTeam(u32 idx) {
-        for (int i = 0; i < MAX_PLAYERS; i++) {
-            if (this->players[i].playerIdx == idx) {
-                return this->players[i].team;
-            }
-        }
-        return TEAM_COUNT;
-    }
+    //A racer's team: online by its console (aidTeams), whatever race id the console has this race; offline by id
+    ExtendedTeamID GetPlayerTeam(u32 idx);
+    //The team page is open again: the teams are its rows' until the next vote (VotePageSync)
+    void ClearAidTeams() { this->hasAidTeams = false; }
 
     ExtendedTeamID GetPlayerTeamByAID(u8 aid, u8 playerIdOnConsole) {
         for (int i = 0; i < MAX_PLAYERS; i++) {
@@ -179,6 +177,9 @@ class ExtendedTeamManager {
         return System::sInstance->IsContext(PULSAR_EXTENDEDTEAMS) && (settings.gamemode == MODE_PRIVATE_VS || settings.gamemode == MODE_PRIVATE_BATTLE) && (roomType == RKNet::ROOMTYPE_FROOM_HOST || roomType == RKNet::ROOMTYPE_FROOM_NONHOST);
     }
 
+    //A 24 players room (Race/Players24/Online24.hpp), the host's before it starts too: one player per console, aids 0-23
+    static bool IsRoom24();
+
     //Online room pages: the local player's own team, by aid there (offline every player has its id)
     static bool IsOnlineRoom() {
         const RKNet::Controller* controller = RKNet::Controller::sInstance;
@@ -190,6 +191,9 @@ class ExtendedTeamManager {
     bool AreAllOtherPlayersDone(u8 localAid);
 
     ExtendedTeamPlayer players[MAX_PLAYERS];
+    //The teams of the room's consoles, [aid][player on the console], from the team page's rows (VotePageSync)
+    u8 aidTeams[MAX_AIDS][2];
+    bool hasAidTeams;
 
     bool isHost;
 

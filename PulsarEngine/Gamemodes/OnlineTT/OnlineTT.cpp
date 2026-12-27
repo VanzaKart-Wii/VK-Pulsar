@@ -182,7 +182,9 @@ static void SELECTStageMgrBeforeControlUpdate(Pages::SELECTStageMgr* stageMgr) {
             bool hasReceivedEveryone = true;
             bool isEveryoneWaiting = true;
 
-            for (int aid = 0; aid < 12; ++aid) {
+            //24 aids in a 24 players room (Race/Players24): their racers have to be counted in aidsInRace too, or it never
+            //matches availableAids and the host waits forever
+            for (int aid = 0; aid < 24; ++aid) {
                 u32 bit = 1 << aid;
                 if ((bit & sub.availableAids) == 0) continue;
                 if (aid == localAid) continue;

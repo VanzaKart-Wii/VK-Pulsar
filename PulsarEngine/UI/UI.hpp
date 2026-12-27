@@ -40,8 +40,9 @@ enum PulPageId {
     PULPAGE_EXTENDEDTEAMS_RESULT_TOTAL_IRREGULAR,
     PULPAGE_TRANSMISSIONSELECT,
     PULPAGE_BUTTONREMAP,
+    PULPAGE_REGION,
 
-    PULPAGE_MAX = PULPAGE_BUTTONREMAP - PULPAGE_INITIAL + 1
+    PULPAGE_MAX = PULPAGE_REGION - PULPAGE_INITIAL + 1
 };
 
 class ExpSection : public Section { //u32 id -> either a standard pageId but can also be a PulPageId
@@ -271,6 +272,13 @@ enum BMG {
     BMG_EXTENDEDTEAMS_TEAM_NAME = 0x83340,
     BMG_EXTENDEDTEAMS_WINNER = 0x83350,
     BMG_EXTENDEDTEAMS_PLAY = 0x83352,
+
+    //Region page (Settings/DisplayRegion.cpp, from rr-pulsar, same ids); the names of the countries and of their states are
+    //the ids in Settings/DisplayRegion.cpp's tables, 0x83370-0x83394 and 0x90000-0x92e9c
+    BMG_REGION_BUTTON = 0x83360,
+    BMG_REGION_USE_WII_LOCATION = 0x83363,
+    BMG_REGION_DEFAULT_LOCATION = 0x83364,
+    BMG_REGION_EXPLANATION = 0x8336b, //bottom text of the settings' Region button
 };
 
 const char controlFolder[] = "control";

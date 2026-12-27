@@ -311,19 +311,19 @@ void System::UpdateContext() {
                         the host had announced while the host itself drifted back to its settings.
                     */
                     const bool isMogi = (this->context & (1 << PULSAR_STARTMOGI)) != 0;
-                    //A room opened with 24 places: no KO, OTT or extended teams until it closes, as in PulROOM
+                    //A room opened with 24 places: no host always wins mode with KO, as in PulROOM
                     const bool isRoom24 = Players24::IsHostingRoom24();
                     const u8 trackPool = settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_TRACKPOOL);
 
-                    newContext = (!isMogi && !isRoom24 && ottOnline != OTTSETTING_OFFLINE_DISABLED) << PULSAR_MODE_OTT
+                    newContext = (!isMogi && ottOnline != OTTSETTING_OFFLINE_DISABLED) << PULSAR_MODE_OTT
                         | (ottOnline == OTTSETTING_ONLINE_FEATHER) << PULSAR_FEATHER
                         | (settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ALLOWUMTS) ^ true) << PULSAR_UMTS
-                        | (!isMogi && !isRoom24 && koSetting) << PULSAR_MODE_KO
+                        | (!isMogi && koSetting) << PULSAR_MODE_KO
                         | koFinal << PULSAR_KOFINAL
                         | (!isMogi && (settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_MIIHEADS) ^ true)) << PULSAR_MIIHEADS
-                        | (!isMogi && settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS)) << PULSAR_HAW
+                        | (!isMogi && !(isRoom24 && koSetting) && settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS)) << PULSAR_HAW
                         | (isMogi || settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_THUNDERCLOUD) == THUNDERCLOUD_NORMAL) << PULSAR_THUNDERCLOUD
-                        | (!isMogi && !isRoom24 && isLocalExtendedTeams) << PULSAR_EXTENDEDTEAMS
+                        | (!isMogi && isLocalExtendedTeams) << PULSAR_EXTENDEDTEAMS
                         //Same term PulROOM puts in the packet, so the host's own context matches
                         //what its clients receive.
                         | (!isMogi && settings.GetSettingValue(Settings::SETTINGSTYPE_RACE, SETTINGRACE_SCROLL_ITEMMODE) == RACESETTING_ITEMMODE_ITEMRAIN) << PULSAR_ITEMMODERAIN

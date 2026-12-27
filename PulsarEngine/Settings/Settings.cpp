@@ -1,4 +1,5 @@
 #include <Settings/Settings.hpp>
+#include <Settings/DisplayRegion.hpp>
 #include <PulsarSystem.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <IO/IO.hpp>
@@ -10,6 +11,17 @@ namespace Settings {
 DoFuncsHook* Hook::settingsHooks = nullptr;
 
 Mgr* Mgr::sInstance = nullptr;
+
+//From rr-pulsar (Settings.cpp, "Add selectable region support")
+void Mgr::SetDisplayLocation(u8 country, u8 state) {
+    Mgr* mgr = Mgr::sInstance;
+    if (mgr == nullptr || mgr->rawBin == nullptr || country == 255) return;
+    MiscParams& params = mgr->rawBin->GetSection<MiscParams>();
+    params.regionMagic = 'RGN1';
+    params.displayCountry = country;
+    params.displaySubregion = Region::GetSubregion(country, state) == nullptr ? 0 : state;
+    mgr->RequestSave();
+}
 
 void Mgr::SaveTask(void*) {
     sInstance->Save();
@@ -120,6 +132,14 @@ void Mgr::Init(const u16* totalTrophyCount, const char* path/*, const char *curM
 
     this->rawBin = buffer;
     this->AdjustSections();
+    MiscParams& params = this->rawBin->GetSection<MiscParams>();
+    if (params.regionMagic != 'RGN1' || params.displayCountry == 255) { //saves from before the Region page
+        params.regionMagic = 'RGN1';
+        params.displayCountry = 0;
+        params.displaySubregion = 0;
+        memset(params.displayCountryPadding, 0, sizeof(params.displayCountryPadding));
+    }
+    if (Region::GetSubregion(params.displayCountry, params.displaySubregion) == nullptr) params.displaySubregion = 0;
     io->Overwrite(this->rawBin->header.fileSize, this->rawBin);
     io->Close();
 }

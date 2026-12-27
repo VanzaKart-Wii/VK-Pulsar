@@ -4,6 +4,8 @@
 #include <Debug/CrashExtra.hpp>
 #include <PulsarSystem.hpp>
 #include <IO/LooseArchiveOverrides.hpp>
+#include <IO/MyStuff.hpp>
+#include <Settings/Settings.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <CustomCharacters/CustomCharacters.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
@@ -126,9 +128,9 @@ void PopulateCrashExtra(ExceptionFile& exception) {
     }
     // Stubbed character check
     extra.looseOverrideFileCount = IOOverrides::GetLooseArchiveOverrideFileCount();
-    const u8 myStuffValue = *reinterpret_cast<volatile u8*>(0x80001200);
-    if (myStuffValue == 0x01) extra.myStuffState = EXCEPTION_MYSTUFF_ENABLED;
-    else if (myStuffValue == 0x02) extra.myStuffState = EXCEPTION_MYSTUFF_MUSIC_ONLY;
+    const u32 myStuffMode = MyStuff::GetMode();
+    if (myStuffMode == MYSTUFF_PACK || myStuffMode == MYSTUFF_CTGP) extra.myStuffState = EXCEPTION_MYSTUFF_ENABLED;
+    else if (myStuffMode == MYSTUFF_CTGPMUSIC) extra.myStuffState = EXCEPTION_MYSTUFF_MUSIC_ONLY;
     else extra.myStuffState = EXCEPTION_MYSTUFF_DISABLED;
 
     PopulateLastTrackSzs(extra);

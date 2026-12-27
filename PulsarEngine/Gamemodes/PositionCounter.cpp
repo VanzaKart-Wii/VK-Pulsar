@@ -50,7 +50,7 @@ void PositionCounter::UpdatePositionDisplay(CtrlRaceRankNum& posTracker) {
         playerId = racedata->racesScenario.settings.hudPlayerIds[hudSlotId];
     }
 
-    if (playerId >= 12) {
+    if (playerId >= KO::Mgr::maxPlayers) { //24 racers in a 24 players room
         posTrackerAnmFrames[hudSlotId] = 0;
         return;
     }

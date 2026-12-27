@@ -4,6 +4,7 @@
 #include <MarioKartWii/System/random.hpp>
 #include <MarioKartWii/Archive/ArchiveMgr.hpp>
 #include <Race/Players24/Players24.hpp>
+#include <Race/Players24/Online24.hpp>
 #include <MarioKartWii/UI/Page/Other/FriendRoom.hpp>
 #include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
 
@@ -25,6 +26,7 @@ static void ResetTeamPlayer(ExtendedTeamPlayer& player, u32 index) {
 }
 
 ExtendedTeamManager::ExtendedTeamManager() {
+    this->hasAidTeams = false;
     this->ResetPlayers();
     this->isHost = false;
     this->status = STATUS_NONE;
@@ -65,7 +67,7 @@ void ExtendedTeamManager::SendStartRacePacket() {
         packet.message = 0;
         packet.unknown_0x3 = friendRoomManager->lastMessageId;
 
-        for (int i = 0; i < 12; ++i) {
+        for (int i = 0; i < MAX_AIDS; ++i) {
             if (i != sub->localAid) {
                 RKNet::ROOMHandler::sInstance->toSendPackets[i] = packet;
             }
@@ -96,7 +98,7 @@ void ExtendedTeamManager::SendUpdateTeamsPacket() {
         packet.message = 0;
         packet.unknown_0x3 = friendRoomManager->lastMessageId;
 
-        for (int i = 0; i < 12; ++i) {
+        for (int i = 0; i < MAX_AIDS; ++i) {
             if (i != sub->localAid) {
                 RKNet::ROOMHandler::sInstance->toSendPackets[i] = packet;
             }
@@ -146,7 +148,7 @@ void ExtendedTeamManager::SendAckStartRacePacket() {
 }
 
 bool ExtendedTeamManager::AreAllOtherPlayersActive(u8 localAid) {
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < MAX_PLAYERS; i++) {
         if (this->players[i].playerIdx != 0xFF && this->players[i].aid != localAid && !this->players[i].active) {
             return false;
         }
@@ -155,7 +157,7 @@ bool ExtendedTeamManager::AreAllOtherPlayersActive(u8 localAid) {
 }
 
 bool ExtendedTeamManager::AreAllOtherPlayersDone(u8 localAid) {
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < MAX_PLAYERS; i++) {
         if (this->players[i].playerIdx != 0xFF && this->players[i].aid != localAid && !this->players[i].done) {
             return false;
         }
@@ -232,10 +234,65 @@ void ExtendedTeamManager::Update() {
     this->waitingTimer->Update();
 }
 
+/*
+The race ids of a room can still move after the vote (the host's table of the race, Race/Players24/Online24.cpp,
+ExtendAidTable): teams kept by race id then went to other racers, and a racer without one lost its points from the
+teams' totals (952 instead of 996 after 4 races of 14). The teams are kept by console here, and GetPlayerTeam finds a
+racer's console when it is asked.
+*/
+static u8 SlotOfPlayer(u8 id, u8 aid) {
+    u8 slot = 0;
+    for (u8 other = 0; other < id; other++) {
+        if (Players24::AidOfPlayer(other) == aid) slot++;
+    }
+    return slot;
+}
+
+ExtendedTeamID ExtendedTeamManager::GetPlayerTeam(u32 idx) {
+    if (this->hasAidTeams && IsOnlineRoom() && idx < MAX_PLAYERS) {
+        const u8 aid = Players24::AidOfPlayer(idx);
+        if (aid < MAX_AIDS) {
+            const u8 slot = SlotOfPlayer(idx, aid);
+            if (slot < 2 && this->aidTeams[aid][slot] < TEAM_COUNT) return static_cast<ExtendedTeamID>(this->aidTeams[aid][slot]);
+        }
+    }
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (this->players[i].playerIdx == idx) {
+            return this->players[i].team;
+        }
+    }
+    return TEAM_COUNT;
+}
+
 void ExtendedTeamManager::VotePageSync() {
+    //Every console's team, from the rows (the page's, or the last race's ones by console)
+    for (u8 aid = 0; aid < MAX_AIDS; aid++) {
+        for (u8 slot = 0; slot < 2; slot++) this->aidTeams[aid][slot] = this->GetPlayerTeamByAID(aid, slot);
+    }
+    this->hasAidTeams = true;
+    OSReport("[VK 24P] extended teams by aid:");
+    for (u8 aid = 0; aid < MAX_AIDS; aid++) if (this->aidTeams[aid][0] < TEAM_COUNT) OSReport(" %d:%d", aid, this->aidTeams[aid][0]);
+    OSReport("\n");
+
     ExtendedTeamPlayer newPlayers[MAX_PLAYERS];
     for (int i = 0; i < MAX_PLAYERS; i++) {
         ResetTeamPlayer(newPlayers[i], i);
+    }
+
+    //24 players room: the race's ids 0-23 from the host's table (Players24::AidOfPlayer), a player per console
+    if (Players24::IsOnline24()) {
+        for (u8 id = 0; id < MAX_PLAYERS; id++) {
+            const u8 aid = Players24::AidOfPlayer(id);
+            if (aid >= MAX_AIDS) continue;
+            const u8 localPlayerId = SlotOfPlayer(id, aid);
+            newPlayers[id].playerIdx = id;
+            newPlayers[id].miiIdx = id;
+            newPlayers[id].aid = aid;
+            newPlayers[id].playerIdOnConsole = localPlayerId;
+            newPlayers[id].team = this->GetPlayerTeamByAID(aid, localPlayerId);
+        }
+        memcpy(this->players, newPlayers, sizeof(newPlayers));
+        return;
     }
 
     Pages::SELECTStageMgr* voteMgr = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
@@ -272,6 +329,10 @@ void ExtendedTeamManager::VotePageSync() {
     }
 
     memcpy(this->players, newPlayers, sizeof(newPlayers));
+}
+
+bool ExtendedTeamManager::IsRoom24() {
+    return IsOnlineRoom() && (Players24::IsHostingRoom24() || Players24::IsOnline24());
 }
 
 bool ExtendedTeamManager::IsRedBlue24() {
@@ -387,6 +448,7 @@ void ExtendedTeamManager::ResetPlayers() {
     for (int i = 0; i < MAX_PLAYERS; i++) {
         ResetTeamPlayer(this->players[i], i);
     }
+    this->hasAidTeams = false;
 }
 
 }  // namespace UI

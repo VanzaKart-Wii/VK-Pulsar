@@ -2,6 +2,7 @@
 #include <MarioKartWii/Audio/AudioManager.hpp>
 #include <MarioKartWii/UI/Section/SectionMgr.hpp>
 #include <Sound/MiscSound.hpp>
+#include <IO/MyStuff.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
 #include <SlotExpansion/UI/ExpansionUIMisc.hpp>
 
@@ -12,6 +13,11 @@ namespace Sound {
 //kmWrite32(0x8009e0dc, 0x7F87E378); //mr r7, r28 to get string length
 
 static char pulPath[0x100];
+static s32 FindPulPath() { //the player's own music too, for a track the pack has none for
+    const s32 own = MyStuff::FindEntryNum(pulPath);
+    return own >= 0 ? own : DVD::ConvertPathToEntryNum(pulPath);
+}
+
 s32 CheckBRSTM(const nw4r::snd::DVDSoundArchive* archive, PulsarId id, u8 variantIdx, bool isFinalLap) {
 
     const char* root = archive->extFileRoot;
@@ -20,12 +26,12 @@ s32 CheckBRSTM(const nw4r::snd::DVDSoundArchive* archive, PulsarId id, u8 varian
     char trackName[0x100];
     UI::GetTrackBMG(trackName, id);
     snprintf(pulPath, 0x100, "%sstrm/%s%s.brstm", root, trackName, lapSpecifier);
-    ret = DVD::ConvertPathToEntryNum(pulPath);
+    ret = FindPulPath();
     if(ret < 0) {
         u32 variantIdx = CupsConfig::sInstance->GetCurVariantIdx();
         if(variantIdx == 0) snprintf(pulPath, 0x50, "%sstrm/%d%s.brstm", root, CupsConfig::ConvertTrack_PulsarIdToRealId(id), lapSpecifier);
         else snprintf(pulPath, 0x50, "%sstrm/%d_%d%s.brstm", root, CupsConfig::ConvertTrack_PulsarIdToRealId(id), variantIdx, lapSpecifier);
-        ret = DVD::ConvertPathToEntryNum(pulPath);
+        ret = FindPulPath();
     }
     return ret;
 }

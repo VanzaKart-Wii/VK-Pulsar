@@ -380,7 +380,8 @@ enum {
     RADIO_MINIMAP = 2,
     RADIO_GHOSTTAGS = 3,
     RADIO_SAVESTATES = 4,
-    SCROLLER_LANGUAGE = 0 + 6
+    SCROLLER_LANGUAGE = 0 + 6,
+    SCROLLER_MYSTUFF = 1 + 6
 };
 
 //The loose files of the mod folder's "My Stuff" (IO/LooseArchiveOverrides.cpp). Enabled is 0 so that saves from
@@ -388,6 +389,15 @@ enum {
 enum MiscSettingPatches {
     PATCHES_ENABLED,
     PATCHES_DISABLED
+};
+
+//IO/MyStuff.cpp. Disabled is 0 so that saves from before the row keep it off
+enum MiscSettingMyStuff {
+    MYSTUFF_DISABLED,
+    MYSTUFF_PACK,
+    MYSTUFF_CTGP,
+    MYSTUFF_CTGPMUSIC,
+    MYSTUFF_COUNT
 };
 
 //Race/HardAI.cpp: "Impossible CPUs". Disabled is 0 so that saves from before the row keep it off.

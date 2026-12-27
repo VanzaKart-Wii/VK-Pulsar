@@ -6,6 +6,7 @@
 #include <UI/UI.hpp>
 #include <PulsarSystem.hpp>
 #include <Network/Rating/RankManager.hpp>
+#include <Race/Players24/Online24.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -50,12 +51,12 @@ void fillLeaderboardResults(int count, CtrlRaceResult** results) {
                 // handle_text (OnlineParams::rankBMG, see SetRankBMG in RatingUI.cpp).
                 results[i]->FillName(playerId);
             } else if (displayLeaderboardType == LEADERBOARD_DISPLAY_FC) {
-                if (playerId < 12) {
-                    u8 aid = RKNet::Controller::sInstance->aidsBelongingToPlayerIds[playerId];
-                    u32 hudSlot = Racedata::sInstance->GetHudSlotId(playerId);
+                //Racers 13-24 of a 24 players room too: their console from its 24 entries table (aidsBelongingToPlayerIds stops at 12)
+                if (playerId < 24) {
+                    const u8 aid = Players24::AidOfPlayer(playerId);
 
                     u32 pid = 0;
-                    for (int i = 0; i < 32; i++) {
+                    for (int i = 0; i < 32 && aid < 24; i++) {
                         if (DWC::MatchControl::sInstance->nodes[i].aid == aid) {
                             pid = DWC::MatchControl::sInstance->nodes[i].pid;
                             break;

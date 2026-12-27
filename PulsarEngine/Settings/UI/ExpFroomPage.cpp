@@ -8,7 +8,6 @@
 #include <Settings/UI/SettingsPageSelect.hpp>
 #include <UI/UI.hpp>
 #include <UI/ExtendedTeamSelect/ExtendedTeamManager.hpp>
-#include <Race/Players24/Online24.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -45,6 +44,13 @@ void ExpFroom::OnInit() {
 
     this->AddControl(7, kickButton, 0);
     this->kickButton.Load(UI::buttonFolder, "FroomButton", "Kick", 1, 0, false);
+    //Top right, beside the Miis and above Message (the pack's variant is at x 43, y -112, between Teams and Settings):
+    //the menus are 608 wide whatever the TV, the button's round icon is its origin and its label goes to the left
+    for(int i = 0; i < 4; ++i) {
+        if(i == 2) continue; //the animation's delta
+        this->kickButton.positionAndscale[i].position.x += 255.0f - 43.0f;
+        this->kickButton.positionAndscale[i].position.y += 150.0f + 112.0f;
+    }
     this->kickButton.buttonId = 7;
     this->kickButton.SetOnClickHandler(this->onKickClickHandler, 0);
     this->kickButton.SetOnSelectHandler(this->onButtonSelectHandler);
@@ -86,9 +92,8 @@ void ExpFroom::OnSettingsButtonClick(PushButton& button, u32 hudSlotId) {
 
 void ExpFroom::OnTeamsButtonClick(PushButton& button, u32 hudSlotId) {
     this->areControlsHidden = true;
-    //A 24 players room has red/blue only (Race/Players24/Online24.hpp): its page of 24
-    if (Settings::Mgr::Get().GetUserSettingValue(Settings::SETTINGSTYPE_EXTENDEDTEAMS, RADIO_EXTENDEDTEAMSENABLED) == EXTENDEDTEAMS_ENABLED
-        && !Players24::IsHostingRoom24()) {
+    //A 24 players room too: both pages have a row per console there
+    if (Settings::Mgr::Get().GetUserSettingValue(Settings::SETTINGSTYPE_EXTENDEDTEAMS, RADIO_EXTENDEDTEAMSENABLED) == EXTENDEDTEAMS_ENABLED) {
         this->AddPageLayer(static_cast<PageId>(PULPAGE_EXTENDEDTEAMSELECT), 0);
     } else {
         this->AddPageLayer(static_cast<PageId>(PULPAGE_TEAMSELECT), 0);

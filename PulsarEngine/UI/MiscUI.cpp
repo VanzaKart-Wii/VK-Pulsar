@@ -78,7 +78,7 @@ static void FixStartMessageFroom(CtrlRaceWifiStartMessage* startMsg, u32 bmgId, 
         bmgId = BMG_GP_RACE;
         if (system->IsContext(PULSAR_MODE_KO)) {
             const KO::Mgr* koMgr = system->koMgr;
-            const u32 playerCount = system->nonTTGhostPlayersCount;
+            const u32 playerCount = KO::Mgr::GetPlayerCount(); //past 12 in a 24 players room
             u32 koCount = 0;
             if (playerCount == 2) koCount = 1;
             else if (raceNumber % koMgr->racesPerKO == 0) {

@@ -17,6 +17,7 @@ bool HasNoMiiSlot(u8 id);
 bool ShowsCharacter(u8 id);
 bool KeepsCharacterHead(u8 id);
 bool HasRacerMii(u8 id);
+bool HasRacerMapMii(u8 id);
 void LoadRacerMiisInMenu();
 Mii* RacerMiiPast12(const MiiGroup* group, u8 idx);
 #ifdef P24TEST
@@ -30,6 +31,7 @@ bool CanHostRoom24();
 bool IsHostingRoom24();
 bool HostPlayers24Bit();
 u32 DecideVRRows();
+u32 GetVRRows();
 u8 PlayersAtAid(u8 aid);
 u8 RoomPlayerCount();
 u8 GetOwnCPUId();

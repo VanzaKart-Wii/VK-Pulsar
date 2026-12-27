@@ -3,6 +3,7 @@
 #include <MarioKartWii/RKNet/RKNetController.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
 #include <Settings/UI/SettingsPageSelect.hpp>
+#include <UI/ButtonRemap/ButtonRemapPage.hpp>
 #include <Settings/Settings.hpp>
 #include <Network/Network.hpp>
 #include <Network/PacketExpansion.hpp>
@@ -49,12 +50,12 @@ extern "C" void OSReport(const char* format, ...);
 static void HandleExtendedTeamUpdates(const PulROOM& packet) {
     UI::ExtendedTeamSelect* ets = SectionMgr::sInstance->curSection->Get<UI::ExtendedTeamSelect>();
     OSReport("[Pulsar LOG] HandleExtendedTeamUpdates: ets=%p\n", ets);
-    for (int id = 0; id < 12; ++id) {
+    for (int id = 0; id < UI::ExtendedTeamManager::MAX_PLAYERS; ++id) {
         const u8 byte = id / 2;
         const u8 shift = (id % 2) * 4;
         UI::ExtendedTeamID team = static_cast<UI::ExtendedTeamID>(packet.extendedTeams[byte] >> shift & 0x0F);
         OSReport("[Pulsar LOG] HandleExtendedTeamUpdates: id=%d, team=%d\n", id, team);
-        if (team != 0x0F) {
+        if (team < UI::TEAM_COUNT) {
             if (ets != nullptr) {
                 ets->UpdatePlayerTeam(id, team);
             } else {
@@ -79,8 +80,9 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
         // Save original message before remapping.
         // Messages 4 and 5 are OPT WW and OTT WW starts (added by ExpFroomMessages).
         // Remap them to 0 or 1 so the base game handles them as a normal VS / Team VS start.
-        //A room opened with 24 places is a VS or red/blue team VS of 24 players until it closes, whatever the host has
-        //set since: no mogi, battle or worldwide start, and no KO, OTT or extended teams (Race/Players24/Online24.hpp)
+        //A room opened with 24 places is a VS, a red/blue team VS or an extended teams VS of 24 players until it closes,
+        //whatever the host has set since: no mogi, battle or worldwide start (Race/Players24/Online24.hpp). KO there turns
+        //the host always wins mode off (Gamemodes/KO/KOMgr.cpp)
         const bool isRoom24 = Players24::IsHostingRoom24();
         const bool isTeamVS24 = isRoom24 && destPacket->message == 1;
         const u8 originalMessage = isRoom24 ? isTeamVS24 : destPacket->message;
@@ -108,7 +110,7 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
         //KO only enabled for normal GPs, and never in a mogi: the message is forced to 0 right
         //above, so without the mogi term the host's KO setting would sail straight through - and
         //its race count (0xFE, below) would win over the mogi one.
-        const u8 koSetting = !isStartMogi && !isRoom24 && settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_ENABLED) && destPacket->message == 0;
+        const u8 koSetting = !isStartMogi && settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_ENABLED) && destPacket->message == 0;
         const u8 koFinal = settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_FINAL) == KOSETTING_FINAL_ALWAYS;
         //invert mii setting as the first button is enabled, not disabled, so a value of 1 indicates disabled
         const u8 ottOnline = settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ONLINE);
@@ -117,13 +119,13 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
 
         //A mogi is a plain 150cc VS: OTT is off too, whatever the host has set. The feather and
         //UMT bits below are only read when OTT is on, so this one term is enough to keep them out.
-        destPacket->hostSystemContext = (!isStartMogi && !isRoom24 && ottOnline != OTTSETTING_OFFLINE_DISABLED) << PULSAR_MODE_OTT //ott
+        destPacket->hostSystemContext = (!isStartMogi && ottOnline != OTTSETTING_OFFLINE_DISABLED) << PULSAR_MODE_OTT //ott, 24 players rooms too
             | (ottOnline == OTTSETTING_ONLINE_FEATHER) << PULSAR_FEATHER //ott feather
             | (settings.GetSettingValue(Settings::SETTINGSTYPE_OTT, SETTINGOTT_ALLOWUMTS) ^ true) << PULSAR_UMTS //ott umts
             | koSetting << PULSAR_MODE_KO
             | koFinal << PULSAR_KOFINAL
             | (!isStartMogi && (settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_ALLOW_MIIHEADS) ^ true)) << PULSAR_MIIHEADS
-            | (!isStartMogi && settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS)) << PULSAR_HAW
+            | (!isStartMogi && !(isRoom24 && koSetting) && settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS)) << PULSAR_HAW
             | (isStartMogi || (settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_THUNDERCLOUD) == THUNDERCLOUD_NORMAL)) << PULSAR_THUNDERCLOUD
             | isStartVKWW << PULSAR_STARTVKWW   // OPT WW start from friend room
             | isStartOTWW  << PULSAR_STARTOTTWW  // OTT WW start from friend room
@@ -133,7 +135,7 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
             | isHostCountdown << PULSAR_MODE_COUNTDOWN
             | (isStartMogi || trackPool == HOSTSETTING_TRACKPOOL_NOVANILLA || trackPool == HOSTSETTING_TRACKPOOL_WW) << PULSAR_NOVANILLA
             | (isStartMogi || trackPool == HOSTSETTING_TRACKPOOL_NOBANNED || trackPool == HOSTSETTING_TRACKPOOL_WW) << PULSAR_NOBANNED
-            | (isExtendedTeams && !isRoom24 && !isStartMogi && !isStartVKWW && !isStartOTWW && !isStartItemRainWW) << PULSAR_EXTENDEDTEAMS
+            | (isExtendedTeams && !isStartMogi && !isStartVKWW && !isStartOTWW && !isStartItemRainWW) << PULSAR_EXTENDEDTEAMS
             //24 players room (Race/Players24/Online24.cpp). Clients without it only see an unknown bit.
             | (!isStartMogi && !isStartVKWW && !isStartOTWW && !isStartItemRainWW && Players24::HostPlayers24Bit()) << PULSAR_PLAYERS24;
 
@@ -170,7 +172,7 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
         WriteBlockedTracksToPacket(destPacket);
         ConvertROOMPacketToData(*destPacket);
         system->SetContext(destPacket->hostSystemContext);
-        if (isExtendedTeams && !isStartMogi && !isRoom24) {
+        if (isExtendedTeams && !isStartMogi) {
             UI::ExtendedTeamManager::sInstance->hasFriendRoomStarted = true;
         }
     }
@@ -181,9 +183,8 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
         manager it reads them from is local to the host: that is why the teams were still visible
         on the host's screen in a mogi while nobody else saw them. Both have to stop here too.
     */
-    //A 24 players room has no extended teams either (Race/Players24/Online24.hpp)
-    const bool isNoTeamsRoom = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_MOGI) == 1
-        || Players24::IsHostingRoom24();
+    //A 24 players room has them too, a row per console (UI/ExtendedTeamSelect/ExtendedTeamSelect.cpp)
+    const bool isNoTeamsRoom = Settings::Mgr::Get().GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_MOGI) == 1;
     const bool isExtendedTeams = !isNoTeamsRoom
         && Settings::Mgr::Get().GetUserSettingValue(Settings::SETTINGSTYPE_EXTENDEDTEAMS, RADIO_EXTENDEDTEAMSENABLED) == EXTENDEDTEAMS_ENABLED;
     const bool isUpdateTeamMessage = !isNoTeamsRoom && destPacket->messageType == UI::ExtendedTeamManager::MSG_TYPE_UPDATE_TEAMS;
@@ -193,8 +194,8 @@ static void BeforeROOMSend(RKNet::PacketHolder<PulROOM>* packetHolder, PulROOM* 
         const UI::ExtendedTeamPlayer* playerInfo = UI::ExtendedTeamManager::sInstance->GetPlayerInfo();
 
         memset(destPacket->extendedTeams, 0xff, sizeof(destPacket->extendedTeams));
-        for (int i = 0; i < 12; ++i) {
-            if (playerInfo[i].playerIdx >= 12)
+        for (int i = 0; i < UI::ExtendedTeamManager::MAX_PLAYERS; ++i) {
+            if (playerInfo[i].playerIdx >= UI::ExtendedTeamManager::MAX_PLAYERS)
                 continue;
 
             const u8 byte = i / 2;
@@ -227,8 +228,11 @@ extern "C" void RealAfterROOMReception(const RKNet::PacketHolder<PulROOM>* packe
     Pulsar::System* system = Pulsar::System::sInstance;
     const bool isHost = sub.localAid == sub.hostAid;
 
+    //Only the host sets the room's rules and teams
+    const bool isFromHost = aid == sub.hostAid;
+
     //START msg sent by the host, size check should always be guaranteed in theory
-    if (src.messageType == 1 && !isHost && len == sizeof(PulROOM)) {
+    if (src.messageType == 1 && !isHost && isFromHost && len == sizeof(PulROOM)) {
         ConvertROOMPacketToData(src);
 
         // Apply host context locally on all non-host clients.
@@ -257,6 +261,7 @@ extern "C" void RealAfterROOMReception(const RKNet::PacketHolder<PulROOM>* packe
             UI::SettingsPageSelect* pageSelect = static_cast<UI::SettingsPageSelect*>(topPage);
             pageSelect->OnBackPress(0);
         }
+        else if (topId == UI::ButtonRemapPage::id) static_cast<UI::ButtonRemapPage*>(topPage)->Close(); //the whole room waited for this player
 
         if (system->IsContext(PULSAR_EXTENDEDTEAMS)) {
             HandleExtendedTeamUpdates(src);
@@ -265,34 +270,22 @@ extern "C" void RealAfterROOMReception(const RKNet::PacketHolder<PulROOM>* packe
     }
 
     if (src.messageType == UI::ExtendedTeamManager::MSG_TYPE_UPDATE_TEAMS &&
-        !isHost &&
+        !isHost && isFromHost &&
         len == sizeof(PulROOM)) {
         HandleExtendedTeamUpdates(src);
     }
 
+    /*
+    Only the host chooses the teams (its page alone has the arrows): a ping just says the console is on the page. Its
+    teams were adopted too, and a console sends its first pings before its page has given its rows their players, so
+    with what its rows held before (the last race's, or the defaults): the host took them over the ones it had chosen
+    and sent them to everyone, the teams changed as soon as the race started.
+    The start's acknowledgement goes to the host (SendAckStartRacePacket): it was only read by the other consoles, so
+    the host always waited for its timer.
+    */
     if (isHost && src.messageType == UI::ExtendedTeamManager::MSG_TYPE_PING) {
         UI::ExtendedTeamManager::sInstance->SetActiveStatusForAID(aid);
-        u8 team1 = src.message & 0x0F;
-        u8 team2 = (src.message >> 4) & 0x0F;
-        bool changed = false;
-        if (team1 < UI::TEAM_COUNT) {
-            UI::ExtendedTeamID oldTeam = UI::ExtendedTeamManager::sInstance->GetPlayerTeamByAID(aid, 0);
-            if (oldTeam != team1) {
-                UI::ExtendedTeamManager::sInstance->SetPlayerTeamByAID(aid, 0, static_cast<UI::ExtendedTeamID>(team1));
-                changed = true;
-            }
-        }
-        if (team2 < UI::TEAM_COUNT) {
-            UI::ExtendedTeamID oldTeam = UI::ExtendedTeamManager::sInstance->GetPlayerTeamByAID(aid, 1);
-            if (oldTeam != team2) {
-                UI::ExtendedTeamManager::sInstance->SetPlayerTeamByAID(aid, 1, static_cast<UI::ExtendedTeamID>(team2));
-                changed = true;
-            }
-        }
-        if (changed) {
-            UI::ExtendedTeamManager::sInstance->SendUpdateTeamsPacket();
-        }
-    } else if (!isHost && src.messageType == UI::ExtendedTeamManager::MSG_TYPE_ACK_START_RACE) {
+    } else if (isHost && src.messageType == UI::ExtendedTeamManager::MSG_TYPE_ACK_START_RACE) {
         UI::ExtendedTeamManager::sInstance->SetDoneStatusForAID(aid);
     }
 

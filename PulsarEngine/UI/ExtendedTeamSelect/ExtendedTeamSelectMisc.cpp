@@ -20,6 +20,8 @@
 #include <UI/GhostTags.hpp>
 #include <runtimeWrite.hpp>
 
+extern "C" void OSReport(const char* format, ...);
+
 
 namespace Pulsar {
 namespace UI {
@@ -139,19 +141,86 @@ void RecvRoomPacket(UnkFriendRoomManager* _this, u8 playerId, u8 myAid, RKNet::R
 }
 kmCall(0x805db1dc, RecvRoomPacket);
 
-void VotingVRPage_SetControlState(Pages::VR* _this, u32 idx, u32 playerId, Team team, u32 type, bool isLocalPlayer) {
+/*
+The team loop of the VR page ("Check Teams", 8064a96c) puts the k-th red player in row 2k and the k-th blue one in row
+2k + 1: the two columns of the 12 players layout, red on the left and blue on the right. The 24 players one
+(WifiMemberConfirm_24, Race/Players24) has three columns of 8, row r * 3 + column, where that scattered both teams
+over all three with gaps between them.
+
+There the page is the 12 players one doubled: red in the two left columns, blue in the two right ones, 6 rows each
+from the top, the rows touching (scale 0.75, a row every 28 from y 150, columns 148 apart: the screen is 608 wide
+whatever the TV). A team of more than 12 goes on in the other team's outer column and then its inner one, from the
+bottom: 24 players always fit and never meet. The side comes from the row the loop gave (even red, odd blue), as the
+loop decides it. Each of the 24 places has its control (column * 6 + row), moved there from the transforms of the
+layout's first row; the other fill of the page (no teams) puts its rows back where they were loaded.
+*/
+static const Pages::VR* vrLoadedPage = nullptr;
+static PositionAndScale vrLoaded[24][4]; //the page's rows as loaded
+
+static void PlaceVRRow(Pages::VR& page, u32 idx, bool isTeamColumn, u32 column, u32 row) {
+    if (vrLoadedPage != &page) {
+        for (u32 i = 0; i < 24; i++) memcpy(vrLoaded[i], page.vrControls[i].positionAndscale, sizeof(vrLoaded[i]));
+        vrLoadedPage = &page;
+    }
+    static const float columnX[4] = {-222.0f, -74.0f, 74.0f, 222.0f};
+    const float factor = 0.75f / 0.8f; //the layout's rows are at 0.8
+    const PositionAndScale* first = vrLoaded[0];
+    PositionAndScale* transforms = page.vrControls[idx].positionAndscale;
+    for (int i = 0; i < 4; i++) {
+        if (i == 2) continue;
+        if (!isTeamColumn) {
+            transforms[i].position.x = vrLoaded[idx][i].position.x;
+            transforms[i].position.y = vrLoaded[idx][i].position.y;
+            transforms[i].scale.x = vrLoaded[idx][i].scale.x;
+            transforms[i].scale.z = vrLoaded[idx][i].scale.z;
+            continue;
+        }
+        transforms[i].position.x = columnX[column] + (first[i].position.x - first[0].position.x) * factor;
+        transforms[i].position.y = 150.0f - 28.0f * row + (first[i].position.y - first[0].position.y) * factor;
+        transforms[i].scale.x = first[i].scale.x * factor;
+        transforms[i].scale.z = first[i].scale.z * factor; //Vec2 is x, z
+    }
+}
+
+static void FillVRRow(Pages::VR* _this, u32 idx, u32 playerId, Team team, u32 type, bool isLocalPlayer) {
     _this->FillVRControl(idx, playerId, team, type, isLocalPlayer);
     if (ExtendedTeamManager::IsActivated()) {
         Pages::SELECTStageMgr* selectStageMgr = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
-        u8 aid = selectStageMgr->infos[idx].aid;
-        u8 playerIdOnConsole = selectStageMgr->infos[idx].hudSlotid;
+        u8 aid = selectStageMgr->infos[playerId].aid;
+        u8 playerIdOnConsole = selectStageMgr->infos[playerId].hudSlotid;
 
         ExtendedTeamSelect::ChangeVRButtonColors(_this->vrControls[idx], ExtendedTeamManager::sInstance->GetPlayerTeamByAID(aid, playerIdOnConsole));
     }
 }
 
+//8064aa78, every player in its row (no teams)
+void VotingVRPage_SetControlState(Pages::VR* _this, u32 idx, u32 playerId, Team team, u32 type, bool isLocalPlayer) {
+    if (Players24::GetVRRows() > 12 && idx < 24) PlaceVRRow(*_this, idx, false, 0, 0);
+    FillVRRow(_this, idx, playerId, team, type, isLocalPlayer);
+}
+
+//8064a9f0, the team loop
+void VotingVRPage_SetTeamControlState(Pages::VR* _this, u32 idx, u32 playerId, Team team, u32 type, bool isLocalPlayer) {
+    if (Players24::GetVRRows() > 12 && idx < 48) {
+        const bool isRed = idx % 2 == 0;
+        const u32 k = idx / 2;
+        u32 column, row;
+        if (k < 12) {
+            column = (isRed ? 0 : 2) + k / 6;
+            row = k % 6;
+        } else {
+            column = isRed ? 3 - (k - 12) / 6 : 1 - (k - 12) / 6;
+            row = 5 - (k - 12) % 6;
+        }
+        if (k == 0) OSReport("[VK 24P] Check Teams: first %s player, team %d\n", isRed ? "red" : "blue", team);
+        idx = column * 6 + row;
+        PlaceVRRow(*_this, idx, true, column, row);
+    }
+    FillVRRow(_this, idx, playerId, team, type, isLocalPlayer);
+}
+
 kmCall(0x8064aa78, VotingVRPage_SetControlState);
-kmCall(0x8064a9f0, VotingVRPage_SetControlState);
+kmCall(0x8064a9f0, VotingVRPage_SetTeamControlState);
 
 bool PageVote_FillVoteControl(Pages::Vote* _this, u32 playerId) {
     bool res = _this->FillVoteControl(playerId);
@@ -186,7 +255,8 @@ void CtrlRace2DMapCharacter_CalcTransform(CtrlRace2DMapCharacter* _this, const V
     RKNet::Controller* controller = RKNet::Controller::sInstance;
     if (ExtendedTeamManager::IsActivated()) {
         ExtendedTeamID selfTeams[2] = {TEAM_COUNT, TEAM_COUNT};
-        for (int i = 0; i < menuScenario.playerCount; i++) {
+        const u32 racerCount = ExtendedTeamManager::GetRacerCount(); //the local player can be past 12 in a 24 players room
+        for (int i = 0; i < racerCount; i++) {
             const RacedataPlayer& player = GetPlayer(menuScenario, i);
             if (player.playerType == PLAYER_REAL_LOCAL && player.hudSlotId == 0) {
                 selfTeams[0] = ExtendedTeamManager::sInstance->GetPlayerTeam(i);
@@ -339,7 +409,7 @@ void GPVSLeaderboardUpdate_hookSetupEntries(Pages::GPVSLeaderboardUpdate* _this)
             } else {
                 pane = result->layout.GetPaneByName("team_color_c");
                 mat = pane->GetMaterial();
-                pane->alpha = 200;
+                pane->alpha = 255; //opaque, as on the teams' total (ExtendedTeamResultIrregularTotal.cpp)
             }
 
             pane->flag |= 1;
@@ -463,14 +533,16 @@ void WiFiVSResults_setCongratulationText(Pages::WiFiVSResults* _this) {
             scores[i].team = (ExtendedTeamID)i;
         }
 
-        for (int i = 0; i < scenario.playerCount; i++) {
+        const u32 racerCount = ExtendedTeamManager::GetRacerCount(); //24 in a 24 players room
+        for (int i = 0; i < racerCount; i++) {
             ExtendedTeamID team = ExtendedTeamManager::sInstance->GetPlayerTeam(i);
+            if (team >= TEAM_COUNT) continue;
             if (!scores[team].present) {
                 teamCount++;
                 scores[team].present = true;
             }
 
-            scores[team].score += scenario.players[i].score;
+            scores[team].score += GetPlayer(scenario, i).score;
         }
 
         qsort(scores, TEAM_COUNT, sizeof(TeamScore), sort_by_score);

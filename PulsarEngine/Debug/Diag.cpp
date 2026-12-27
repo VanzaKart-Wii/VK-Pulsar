@@ -11,6 +11,7 @@
 #include <MarioKartWii/UI/Page/Page.hpp>
 #include <PulsarSystem.hpp>
 #include <IO/IO.hpp>
+#include <IO/MyStuff.hpp>
 #include <VanzaKartChannel.hpp>
 #include <Debug/Diag.hpp>
 
@@ -178,7 +179,7 @@ static void AppendInfo(Text& t) {
     APPEND(t, "%.4s ios %u r%u ch %08X hooks %d%s mys %02X base %08X\n",
            reinterpret_cast<const char*>(0x80000000), ios >> 16, ios & 0xFFFF,
            *reinterpret_cast<u32*>(RRC_SIGNATURE_ADDRESS), (int)BootHook::executed,
-           BootHook::executedFromFallback ? "fb" : "", *reinterpret_cast<u8*>(0x80001200), (u32)&Start);
+           BootHook::executedFromFallback ? "fb" : "", (u32)MyStuff::GetMode(), (u32)&Start);
 }
 
 static void AppendOpenSteps(Text& t) {

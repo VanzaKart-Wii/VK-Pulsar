@@ -1,16 +1,18 @@
 #include <Settings/UI/SettingsPageSelect.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
+#include <Settings/UI/RegionPage.hpp>
 #include <UI/ButtonRemap/ButtonRemapPage.hpp>
 #include <Race/ButtonRemap.hpp>
 #include <Settings/Settings.hpp>
 #include <MarioKartWii/UI/Page/Menu/VSSettings.hpp>
+#include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
 
 namespace Pulsar {
 namespace UI {
 
 SettingsPageSelect::SettingsPageSelect() {
     externControlCount = 0;
-    internControlCount = Settings::Params::uiPageCount + 1;
+    internControlCount = Settings::Params::uiPageCount + 2;
     hasBackButton = true;
     nextPageId = PAGE_NONE;
     titleBmg = BMG_SETTINGS_TITLE;
@@ -98,6 +100,22 @@ UIControl* SettingsPageSelect::CreateControl(u32 id) {
 
         return &button;
     }
+    if(id == regionButtonId) {
+        PushButton& button = this->pageButtons[id];
+        this->AddControl(this->controlCount++, button, 0);
+
+        char variant[16];
+        snprintf(variant, 16, "Page%d", id);
+
+        button.Load(UI::buttonFolder, "SettingsPageSelect", variant, this->activePlayerBitfield, 0, false);
+        button.buttonId = id;
+        button.SetOnClickHandler(this->onButtonClickHandler, 0);
+        button.SetOnSelectHandler(this->onButtonSelectHandler);
+        button.SetOnDeselectHandler(this->onButtonDeselectHandler);
+        button.SetMessage(BMG_REGION_BUTTON);
+
+        return &button;
+    }
     return nullptr;
 }
 
@@ -128,6 +146,10 @@ void SettingsPageSelect::OnActivate() {
         this->pageButtons[i].isHidden = isHidden;
         this->pageButtons[i].manipulator.inaccessible = isHidden;
     }
+    //As in rr-pulsar, only offline: the Region page takes the WFC section (the one with the globe) for itself
+    const bool regionHidden = sectionId < SECTION_SINGLE_P_FROM_MENU || sectionId > SECTION_SINGLE_P_LIST_RACE_GHOST;
+    this->pageButtons[regionButtonId].isHidden = regionHidden;
+    this->pageButtons[regionButtonId].manipulator.inaccessible = regionHidden;
 
     MenuInteractable::OnActivate();
 }
@@ -164,6 +186,10 @@ void SettingsPageSelect::OnButtonClick(PushButton& button, u32 hudSlotId) {
         this->EndStateAnimated(0, button.GetAnimationFrameSize());
         return;
     }
+    if(selectedPage == regionButtonId) {
+        RegionPage::Open(*this, button);
+        return;
+    }
 
     SettingsPanel* settingsPanel = ExpSection::GetSection()->GetPulPage<SettingsPanel>();
     if(settingsPanel != nullptr) {
@@ -186,10 +212,20 @@ void SettingsPageSelect::OnButtonSelect(PushButton& button, u32 hudSlotId) {
         this->bottomText->SetMessage(BMG_TEXT, &info);
         return;
     }
+    if(button.buttonId == regionButtonId) {
+        this->bottomText->SetMessage(BMG_REGION_EXPLANATION);
+        return;
+    }
     this->bottomText->SetMessage(Settings::Params::uiPages[button.buttonId].titleBmg);
 }
 
+bool IsVoteTimeUp() {
+    const Pages::SELECTStageMgr* stageMgr = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>(); //only in the vote's sections
+    return stageMgr != nullptr && stageMgr->countdown.countdown <= 0.0f;
+}
+
 void SettingsPageSelect::BeforeControlUpdate() {
+    if(IsVoteTimeUp()) this->OnBackPress(0);
 }
 
 }

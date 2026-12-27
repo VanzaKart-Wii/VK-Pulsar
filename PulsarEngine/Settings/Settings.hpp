@@ -93,6 +93,18 @@ public:
         if (mgr == nullptr || mgr->rawBin == nullptr || license >= 4 || controllerType >= 4) return;
         mgr->rawBin->GetSection<MiscParams>().buttonRemap[license][controllerType] = profile;
     }
+    //Region page (Settings/DisplayRegion.cpp, from rr-pulsar): the location shown on the globe and to the other players
+    u8 GetDisplayCountry() const {
+        if (this == nullptr || this->rawBin == nullptr) return 0;
+        const MiscParams& params = this->rawBin->GetSection<MiscParams>();
+        return params.regionMagic == 'RGN1' && params.displayCountry < 255 ? params.displayCountry : 0;
+    }
+    u8 GetDisplaySubregion() const {
+        if (this == nullptr || this->rawBin == nullptr) return 0;
+        const MiscParams& params = this->rawBin->GetSection<MiscParams>();
+        return params.regionMagic == 'RGN1' && this->GetDisplayCountry() != 0 ? params.displaySubregion : 0;
+    }
+    static void SetDisplayLocation(u8 country, u8 state);
     static void SaveButtonRemap() {
         if (Mgr::sInstance != nullptr) Mgr::sInstance->RequestSave();
     }

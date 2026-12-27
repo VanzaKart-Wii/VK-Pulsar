@@ -272,6 +272,11 @@ void ButtonRemapPage::OnBackPress(u32 hudSlotId) {
     this->EndStateAnimated(0, this->backButton.GetAnimationFrameSize());
 }
 
+void ButtonRemapPage::Close() {
+    this->state = STATE_IDLE;
+    this->OnBackPress(0);
+}
+
 void ButtonRemapPage::OnBackButtonClick(PushButton& button, u32 hudSlotId) {
     this->OnBackPress(hudSlotId);
 }
@@ -306,6 +311,10 @@ void ButtonRemapPage::EndCapture() {
 }
 
 void ButtonRemapPage::BeforeControlUpdate() {
+    if(IsVoteTimeUp()) {
+        this->Close();
+        return;
+    }
     const ControllerType curType = GetPlayerControllerType();
     if(this->state == STATE_IDLE) {
         //The player picked up another controller: show that one's controls

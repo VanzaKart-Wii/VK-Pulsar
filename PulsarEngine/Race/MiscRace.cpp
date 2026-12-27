@@ -7,6 +7,7 @@
 #include <Settings/Settings.hpp>
 #include <Race/Players24/Players24.hpp>
 #include <Race/Players24/Online24.hpp>
+#include <Race/Players24/Patches.hpp>
 #include <UI/GhostTags.hpp>
 
 namespace Pulsar {
@@ -51,8 +52,8 @@ static int MiiHeads(Racedata* racedata, u32 unused, u32 unused2, u8 id) {
     CharacterId charId = player.characterId;
     PlayerType type = player.playerType;
     if (Pulsar::System::sInstance->IsContext(Pulsar::PULSAR_MIIHEADS)) {
-        // Online 24: the CPUs of the other consoles are REAL_ONLINE but have no Mii, and past 12 racers every driver
-        // keeps its character (a Mii driver with id 12+ read past playerMiis' 12 slots: Dolphin's "Unknown Pointer")
+        // Online 24: the CPUs of the other consoles are REAL_ONLINE but have no Mii, and a racer with id 12+ keeps its
+        // character until its Mii is loaded with the minimap's texture (SetMiiPane reads it from the group of ids 12-23)
         if ((type == PLAYER_REAL_LOCAL || type == PLAYER_REAL_ONLINE || type == PLAYER_GHOST) && !Players24::KeepsCharacterHead(id)) {
             if (charId < MII_M) {
                 charId = MII_M;
@@ -64,6 +65,29 @@ static int MiiHeads(Racedata* racedata, u32 unused, u32 unused2, u8 id) {
 kmCall(0x807eb154, MiiHeads);
 kmWrite32(0x807eb15c, 0x60000000);
 kmWrite32(0x807eb160, 0x88de01b4);
+
+extern "C" void OSReport(const char* format, ...);
+
+//The minimap's Mii texture (5) is framed as a bust: the zoom on the head follows the texture's width, so it takes the
+//width of the menus' faces (2) and keeps its own camera, in front. MiiGroup::Init reads the widths, before any group
+//is made, from a table of 7 entries of 0x10 it addresses at 805fa168 (lis r4 / addi r4)
+static void MinimapMiiFaces() {
+    const u32 address = Players24::Port(0x805fa168);
+    if (address == 0) return;
+    const u32 high = Players24::Read32(address);
+    const u32 low = Players24::Read32(address + 8);
+    if ((high & 0xFFFF0000) != 0x3c800000 || (low & 0xFFFF0000) != 0x38840000) return;
+    u8* table = reinterpret_cast<u8*>((high << 16) + static_cast<s16>(low & 0xFFFF));
+    for (u32 i = 0; i < 7; ++i) {
+        const u8* entry = table + i * 0x10;
+        OSReport("[VK MII] texture %d: width %d, %08x %08x %02x\n", i, *reinterpret_cast<const u16*>(entry),
+            *reinterpret_cast<const u32*>(entry + 4), *reinterpret_cast<const u32*>(entry + 8), entry[0xc]);
+    }
+    u16& mapWidth = *reinterpret_cast<u16*>(table + 5 * 0x10);
+    const u16 faceWidth = *reinterpret_cast<const u16*>(table + 2 * 0x10);
+    if (faceWidth != 0 && faceWidth <= 0x80) mapWidth = faceWidth;
+}
+static BootHook MinimapMiiFacesHook(MinimapMiiFaces, 1);
 
 //credit to XeR for finding the float address
 static void BattleGlitchEnable() {
@@ -169,5 +193,9 @@ kmCall(0x807ef3e0, ChangeItemWindowPane);
 kmCall(0x807ef444, ChangeItemWindowPane);
 
 kmWrite24(0x808A9FF3, 'PUL');
+//CPUDrivingRaceSub8c::Update: every CPU walked all the checkpoints on every frame to get the track's length, which
+//CKPTSection::Init has already stored. With 23 CPUs it was the function a console spent the most time in (9% of its work)
+kmWrite32(0x8073f490, 0xc0230010); //lfs f1, 0x10(r3): CKPTSection::totalDistance
+
 }//namespace Race
 }//namespace Pulsar

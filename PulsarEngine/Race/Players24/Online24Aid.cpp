@@ -198,6 +198,17 @@ static const WordPatch words[] ={
 #include <Race/Players24/Online24Aid.inc>
 #include <Race/Players24/Online24Handlers.inc>
     { 0x80653228, 0x386001c8, 0x38600228 },
+    //The region of each racer's console (USER packet +0xbd, receivedPackets moved to +0x9f0) copied into
+    //SectionParams' onlineParams.regionId at the race start (from RH1) and from SELECT: read at the old place
+    //they were always 0, NTSC-J, and every name tag over the karts was red.
+    { 0x8060a2b0, 0x88830185, 0x88830aad },
+    { 0x806513e0, 0x88830185, 0x88830aad },
+    //Same old place: the VR (+0xb8) or BR (+0xba) of each racer's console copied at the race start, and the friend
+    //code (+0xa8) checked from SELECT, were read as 0.
+    { 0x8060a1f4, 0xa0040180, 0xa0040aa8 },
+    { 0x8060a214, 0xa0040182, 0xa0040aaa },
+    { 0x80651730, 0x80050170, 0x80050a98 },
+    { 0x80651734, 0x80a50174, 0x80a50a9c },
 };
 
 static const HookPatch hooks[] ={

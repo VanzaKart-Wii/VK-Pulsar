@@ -62,7 +62,9 @@ struct PulROOM : public     RKNet::ROOMPacket {
     u16 blockedTracks[MAX_TRACK_BLOCKING];  // PulsarId array
     
     // Extended Team settings
-    u8 extendedTeams[6]; // 4 bits per AID, they encode the team ID (4 * 12 = 48 bits = 6 bytes)
+    //4 bits per row of the team page (ExtendedTeamSelect), the team ID: 24 rows for the 24 players rooms
+    //(Race/Players24/Online24.hpp), one per console there
+    u8 extendedTeams[12];
 };
 
 enum SELECTComboStatus {
@@ -116,6 +118,8 @@ struct PulEVENT : public    RKNet::EVENTPacket {}; //NOT RECOMMENDED as this has
 #pragma pack(pop)
 
 static_assert(sizeof(PulROOM) < sizeof(PulSELECT), "ROOM SELECT");
+//ROOM and SELECT share their slot of the packet, told apart by the size: SELECT from sizeof(SELECTPacket) on (80661100)
+static_assert(sizeof(PulROOM) < sizeof(RKNet::SELECTPacket), "ROOM read as SELECT");
 static_assert(sizeof(PulRH1) == 51, "PulRH1 cambiata: aggiorna MatchHeader in mkwSecurity.cpp");
 static_assert(sizeof(PulSELECT) == 112, "PulSELECT cambiata: aggiorna RoomSelect in mkwSecurity.cpp");
 static const u32 PULSELECT_BASE_SIZE = 98; //what is sent outside a 24 players room

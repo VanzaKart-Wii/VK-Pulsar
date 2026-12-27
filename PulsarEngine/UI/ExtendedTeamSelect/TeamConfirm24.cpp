@@ -60,8 +60,9 @@ void CtrlMenuTeamConfirmTeam24::Load(Team team) {
         this->AddControl(i, &element);
         ControlLoader loader(&element);
         loader.Load("control", is24 ? "TeamConfirmBlueRed_24" : "TeamConfirmBlueRed", variant, anims);
-        if (team == TEAM_RED) element.SetPaneVisibility("blue_null", false);
-        else if (team == TEAM_BLUE) element.SetPaneVisibility("red_null", false);
+        //The game's Team: in Pulsar::UI the bare names are ExtendedTeamID's, where blue is 4
+        if (team == ::TEAM_RED) element.SetPaneVisibility("blue_null", false);
+        else if (team == ::TEAM_BLUE) element.SetPaneVisibility("red_null", false);
     }
 }
 

@@ -50,6 +50,8 @@ u32 DecideVRRows() {
     return vrRows;
 }
 
+u32 GetVRRows() { return vrRows; }
+
 static void SelectMiiCount(HookRegs& regs, u32) {
     selectRows = IsWideRoom() ? wideRows : vanillaPlayers;
     regs.gpr[4] = selectRows;
@@ -60,7 +62,6 @@ typedef void (*PlayerMiiFunc)(MiiGroup* group, u32 idx, u32 aid, u32 slot);
 
 typedef u8 (*GetTeamFunc)(const RKNet::SELECTHandler* handler, u8 aid, u8 hudSlotId);
 static void AddPlayersPastAid12(HookRegs& regs, u32) {
-    if(selectRows <= vanillaPlayers) return;
     Pages::SELECTStageMgr* page = reinterpret_cast<Pages::SELECTStageMgr*>(regs.gpr[15]);
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     const RKNet::USERHandler* user = RKNet::USERHandler::sInstance;

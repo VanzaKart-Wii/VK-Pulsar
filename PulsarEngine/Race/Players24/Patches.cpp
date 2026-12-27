@@ -69,10 +69,38 @@ bool IsSupportedDisc() {
     return region == 'P' || region == 'E' || region == 'J' || region == 'K';
 }
 
+/*
+The disc's region, read once: Port runs every frame (Online24Consoles.cpp, UpdateSubsAndVR, for the connection data of
+aids 12-23), and a write through a null pointer lands on 0x80000000 under Dolphin. With the disc id overwritten it
+returned 0, which UpdateSubsAndVR then called (Crash.pul of 19/10/2026: srr0 0, at the start of a race).
+*/
+static u8 discRegion = 0;
+static u32 discId = 0;
+
+/*
+Called every frame (UpdateSubsAndVR): the disc id put back if something wrote over it, said once in the log with the
+scene, to find the write. The game and Pulsar read it too (the region letter, the save's path).
+*/
+void CheckDiscId() {
+    if(discId == 0) return;
+    volatile u32* id = reinterpret_cast<volatile u32*>(0x80000000);
+    if(*id == discId) return;
+    static bool isReported = false;
+    if(!isReported) {
+        OSReport("[VK 24P] disc id at 80000000 overwritten with %08x (a write through a null pointer), put back\n", *id);
+        isReported = true;
+    }
+    *id = discId;
+}
+
 u32 Port(u32 palAddress) {
     const RegionRange* ranges;
     u32 count;
-    switch(Read32(0x80000000) & 0xFF) {
+    if(discRegion == 0) {
+        discId = Read32(0x80000000);
+        discRegion = discId & 0xFF;
+    }
+    switch(discRegion) {
         case 'P': return palAddress;
         case 'E': ranges = rangesE; count = P24_COUNT(rangesE); break;
         case 'J': ranges = rangesJ; count = P24_COUNT(rangesJ); break;

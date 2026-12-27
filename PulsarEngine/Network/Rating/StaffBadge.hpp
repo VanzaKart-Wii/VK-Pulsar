@@ -22,7 +22,9 @@ namespace PointRating {
 namespace Staff {
 
 // Each role is drawn as the glyph Config::STAFF_GLYPH_BASE + role in
-// tt_kart_extension_font.brfnt, right after the rank badges.
+// tt_kart_extension_font.brfnt, right after the rank badges. The roles from
+// ROLE_DISCORD_MOD on have a second glyph for the menus, drawn from a larger source
+// image: Config::STAFF_MENU_GLYPH_BASE + (role - ROLE_DISCORD_MOD), after the race ones.
 enum Role {
     ROLE_NONE = 0,
     ROLE_MODERATOR,          // 0xF085
@@ -32,6 +34,8 @@ enum Role {
     ROLE_CREATIVE_DIRECTOR,  // 0xF089
     ROLE_TRANSLATOR,         // 0xF08A
     ROLE_BETA_TESTER,        // 0xF08B
+    ROLE_DISCORD_MOD,        // 0xF08C in a race, 0xF08E in the menus
+    ROLE_STREAMER,           // 0xF08D in a race, 0xF08F in the menus
     ROLE_COUNT
 };
 
@@ -45,7 +49,7 @@ Role GetRemote(u8 aid, u8 playerIndexOnConsole);
 // Resolves any player of the current race, local or remote.
 Role GetForPlayer(u8 playerId);
 
-// Glyph for a role, or 0 when the role draws nothing.
+// Glyph for a role in the menus, or 0 when the role draws nothing.
 wchar_t GetBadgeGlyph(Role role);
 
 /*

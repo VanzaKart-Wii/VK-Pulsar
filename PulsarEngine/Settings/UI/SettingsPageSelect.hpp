@@ -9,10 +9,15 @@
 namespace Pulsar {
 namespace UI {
 
+//The settings can be opened from "Check Members", where the vote's clock keeps running: every page of theirs has to close once it
+//is up, else the race starts without the player and the console is left out of the room
+bool IsVoteTimeUp();
+
 class SettingsPageSelect : public Pages::MenuInteractable {
 public:
     static const PulPageId id = PULPAGE_SETTINGSPAGESELECT;
     static const u32 remapButtonId = Settings::Params::uiPageCount; //opens ButtonRemapPage, uses the brctr's "Page9" variant (it has Page0 to Page14)
+    static const u32 regionButtonId = remapButtonId + 1; //opens RegionPage (from rr-pulsar), "Page10"
 
     SettingsPageSelect();
     ~SettingsPageSelect() override {}
@@ -38,7 +43,7 @@ private:
 
     PtmfHolder_2A<SettingsPageSelect, void, PushButton&, u32> onBackButtonClickHandler;
 
-    PushButton pageButtons[Settings::Params::uiPageCount + 1];
+    PushButton pageButtons[Settings::Params::uiPageCount + 2];
 };
 
 }

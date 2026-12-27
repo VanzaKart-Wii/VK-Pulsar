@@ -5,7 +5,6 @@
 #include <Settings/UI/ExpFroomPage.hpp>
 #include <Settings/UI/ExpWFCMainPage.hpp>
 #include <SlotExpansion/CupsConfig.hpp>
-#include <MarioKartWii/UI/Page/Other/SELECTStageMgr.hpp>
 #include <VanzaKart.hpp>
 #include <UI/ChangeCombo/ChangeCombo.hpp>
 #include <Network/PacketExpansion.hpp>
@@ -390,15 +389,7 @@ int SettingsPanel::GetNextSheetIdx(s32 direction) {
 }
 
 void SettingsPanel::BeforeControlUpdate() {
-    SectionId id = SectionMgr::sInstance->curSection->sectionId;
-    bool isVotingSection = (id >= SECTION_P1_WIFI_FROOM_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING) || (id == SECTION_P1_WIFI_VS_VOTING);
-    if (isVotingSection) {
-        Pages::SELECTStageMgr* selectStageMgr = SectionMgr::sInstance->curSection->Get<Pages::SELECTStageMgr>();
-        CountDown* timer = &selectStageMgr->countdown;
-        if (timer->countdown <= 0) {
-            this->OnBackPress(0);
-        }
-    }
+    if(IsVoteTimeUp()) this->OnBackPress(0);
 }
 
 

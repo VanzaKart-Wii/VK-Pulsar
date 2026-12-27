@@ -5,14 +5,19 @@
 #include <Network/GPReport.hpp>
 #include <core/nw4r/ut/Misc.hpp>
 #include <MarioKartWii/System/random.hpp>
+#include <Race/Players24/Players24.hpp>
+#include <Race/Players24/Online24.hpp>
 
 namespace Pulsar {
 namespace UI {
 
 ExtendedTeamSelect::ExtendedTeamSelect() {
+    //Decided when the room's section is made, before anyone knows the room will have 24 players
+    entryCount = Players24::IsReady() ? MAX_ENTRIES : 12;
+    lastEntryCount = 0xFF;
     hasBackButton = false;
     externControlCount = 0;
-    internControlCount = CONTROL_COUNT;
+    internControlCount = TEAM_ENTRY_0 + entryCount * 2;
     extraControlNumber = 0;
     controlSources = 2;
     titleBmg = 0;
@@ -72,6 +77,9 @@ void ExtendedTeamSelect::BeforeEntranceAnimations() {
     // this->backButton.manipulator.inaccessible = this->manager->hasFriendRoomStarted;
 
     this->miiGroup = &friendRoomManager->miiGroup;
+    this->PlaceEntries(ExtendedTeamManager::IsRoom24());
+    this->lastEntryCount = 0xFF;
+    this->manager->ClearAidTeams();
 
     this->shouldDisconnect = false;
 
@@ -86,7 +94,7 @@ void ExtendedTeamSelect::BeforeExitAnimations() {
         RKNet::Controller* controller = RKNet::Controller::sInstance;
         RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
 
-        u8 numPlayersOnAid = sub.connectionUserDatas[sub.localAid].playersAtConsole;
+        u8 numPlayersOnAid = sub.localPlayerCount; //connectionUserDatas stops at aid 11, a 24 players room goes on
         for (int playerOnAid = 0; playerOnAid < numPlayersOnAid; playerOnAid++) {
             char buffer[64];
             snprintf(buffer, sizeof(buffer), "hi=%d|tm=%d", playerOnAid, this->manager->GetPlayerTeamByAID(sub.localAid, playerOnAid));
@@ -122,65 +130,71 @@ void ExtendedTeamSelect::BeforeControlUpdate() {
     if (this->manager->IsDoneStatus())
         this->OnStartRaceClick(this->startRaceButton, 0);
 
-    RKNet::Controller* controller = RKNet::Controller::sInstance;
-    RKNet::ControllerSub& sub = controller->subs[0];
-    if (sub.connectionUserDatas[sub.localAid].playersAtConsole == 0)
-        sub = controller->subs[1];
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const u8 localAid = controller->subs[controller->currentSub].localAid;
 
-    ExtendedTeamID savedTeams[12][2];  // [aid][playerOnAid]
-    for (int i = 0; i < 12; i++) {
-        savedTeams[i][0] = this->manager->GetPlayerTeamByAID(i, 0);
-        savedTeams[i][1] = this->manager->GetPlayerTeamByAID(i, 1);
+    u8 aids[MAX_ENTRIES];
+    u8 slots[MAX_ENTRIES];
+    u8 miiIdxs[MAX_ENTRIES];
+    const u32 count = this->GetEntries(aids, slots, miiIdxs, this->entryCount);
 
-        if (savedTeams[i][0] == TEAM_COUNT) {
-            savedTeams[i][0] = (ExtendedTeamID)(i % TEAM_COUNT);
+    /*
+    Read before the rows are given their players again: a row's team is its player's. A player no row has yet keeps
+    the row's own team: the host's teams reach a console by row (HandleExtendedTeamUpdates), with the room's start,
+    before this page has put anyone in its rows. Giving them aid % TEAM_COUNT instead threw away what the host had
+    chosen, a different draw on every console, until the host changed a team again.
+    */
+    //The other consoles only have the host's teams, sent by row (the rows are the same everywhere): their rows keep them
+    ExtendedTeamID savedTeams[MAX_ENTRIES];
+    bool isNewLayout = count != this->lastEntryCount;
+    for (u32 i = 0; i < count; i++) {
+        savedTeams[i] = this->isHost ? this->manager->GetPlayerTeamByAID(aids[i], slots[i]) : TEAM_COUNT;
+        if (savedTeams[i] >= TEAM_COUNT) savedTeams[i] = this->manager->GetPlayerTeamDeprecated(i);
+        if (savedTeams[i] >= TEAM_COUNT) savedTeams[i] = (ExtendedTeamID)(aids[i] % TEAM_COUNT);
+        const u8 entry = aids[i] * 2 + slots[i];
+        if (entry != this->lastEntries[i]) isNewLayout = true;
+        this->lastEntries[i] = entry;
+    }
+    this->lastEntryCount = count;
+
+    for (u32 i = 0; i < count; i++) {
+        LayoutUIControl& entry = this->teamPlayerControl[i];
+        const u8 aid = aids[i];
+        Mii* mii = miiIdxs[i] < 24 ? this->miiGroup->GetMii(miiIdxs[i]) : static_cast<Mii*>(nullptr);
+        entry.SetPaneVisibility("chara_icon", mii != nullptr);
+        entry.SetPaneVisibility("chara_icon_sha", mii != nullptr);
+        if (mii != nullptr) {
+            Text::Info textInfo;
+            textInfo.miis[0] = mii;
+            entry.SetMiiPane("chara_icon", *this->miiGroup, miiIdxs[i], 2);
+            entry.SetMiiPane("chara_icon_sha", *this->miiGroup, miiIdxs[i], 2);
+            entry.SetTextBoxMessage("mii_name", BMG_MII_NAME, &textInfo);
+        } else {
+            entry.ResetTextBoxMessage("mii_name"); //a console of a 24 players room whose Mii is missing
         }
 
-        if (savedTeams[i][1] == TEAM_COUNT) {
-            savedTeams[i][1] = (ExtendedTeamID)(i % TEAM_COUNT);
-        }
+        this->manager->SetPlayerIndexes(i, miiIdxs[i], aid, slots[i]);
+        this->UpdatePlayerTeam(i, savedTeams[i]);
+
+        entry.isHidden = false;
+        this->teamPlayerArrows[i].isHidden = !this->isHost;
+        this->teamPlayerArrows[i].manipulator.inaccessible = !this->isHost;
+
+        const u32 frame = localAid == aid ? 0 : 1;
+        entry.animator.GetAnimationGroupById(1).PlayAnimationAtFrame(frame, 0.0f);  // Local::Local / Local::NetOther
+        entry.animator.GetAnimationGroupById(2).PlayAnimationAtFrame(frame, 0.0f);  // FlashLocal::FlashLocal / FlashNetOther
     }
 
-    int count = 0;
-    for (u8 aid = 0; aid < 12; aid++) {
-        if (sub.availableAids & (1 << aid)) {
-            u8 numPlayersOnAid = sub.connectionUserDatas[aid].playersAtConsole;
-            for (int playerOnAid = 0; playerOnAid < numPlayersOnAid; playerOnAid++) {
-                const u8 id = aid * 2 + playerOnAid;
-                Text::Info textInfo;
-                textInfo.miis[0] = this->miiGroup->GetMii(id);
-
-                this->teamPlayerControl[count].SetMiiPane("chara_icon", *this->miiGroup, id, 2);
-                this->teamPlayerControl[count].SetMiiPane("chara_icon_sha", *this->miiGroup, id, 2);
-                this->teamPlayerControl[count].SetTextBoxMessage("mii_name", BMG_MII_NAME, &textInfo);
-
-                this->UpdatePlayerTeam(count, savedTeams[aid][playerOnAid]);
-                this->manager->SetPlayerIndexes(count, id, aid, playerOnAid);
-
-                this->teamPlayerControl[count].isHidden = false;
-                this->teamPlayerArrows[count].isHidden = !this->isHost;
-                this->teamPlayerArrows[count].manipulator.inaccessible = !this->isHost;
-
-                if (sub.localAid == aid) {
-                    this->teamPlayerControl[count].animator.GetAnimationGroupById(1).PlayAnimationAtFrame(0, 0.0f);  // Local::Local
-                    this->teamPlayerControl[count].animator.GetAnimationGroupById(2).PlayAnimationAtFrame(0, 0.0f);  // FlashLocal::FlashLocal
-                } else {
-                    this->teamPlayerControl[count].animator.GetAnimationGroupById(1).PlayAnimationAtFrame(1, 0.0f);  // Local::NetOther
-                    this->teamPlayerControl[count].animator.GetAnimationGroupById(2).PlayAnimationAtFrame(1, 0.0f);  // FlashLocal::FlashNetOther
-                }
-
-                count++;
-            }
-        }
-    }
-
-    for (int i = count; i < 12; i++) {
+    for (u32 i = count; i < this->entryCount; i++) {
         this->teamPlayerControl[i].isHidden = true;
         this->teamPlayerArrows[i].isHidden = true;
         this->teamPlayerArrows[i].manipulator.inaccessible = true;
     }
 
     this->playerCount = count;
+
+    //Someone joined or left: the rows moved, the other consoles need the host's teams again in the new order
+    if (isNewLayout && this->isHost && this->manager->hasFriendRoomStarted) this->manager->SendUpdateTeamsPacket();
 
     if (this->playerCount <= 1 && (this->manager->IsSelectingStatus() || this->manager->IsWaitingStatus()) && !this->shouldDisconnect) {
         Pages::MessageBox* messageBox = SectionMgr::sInstance->curSection->Get<Pages::MessageBox>();
@@ -214,6 +228,70 @@ UIControl* ExtendedTeamSelect::CreateExternalControl(u32 id) {
     return nullptr;
 }
 
+/*
+12 players: every player of aids 0-11, Mii aid * 2 + slot. A 24 players room: every console of aids 0-23 (one player
+each), the Mii of its bubble (Race/Players24/Online24Room.cpp), as on the red/blue page (TeamSelect::GetEntries).
+*/
+u32 ExtendedTeamSelect::GetEntries(u8* aids, u8* slots, u8* miiIdxs, u32 maxCount) const {
+    u32 count = 0;
+    if (ExtendedTeamManager::IsRoom24()) {
+        for (u8 aid = 0; aid < ExtendedTeamManager::MAX_AIDS; aid++) {
+            const u8 players = Players24::PlayersAtAid(aid);
+            for (u8 slot = 0; slot < players && count < maxCount; slot++) {
+                aids[count] = aid;
+                slots[count] = slot;
+                miiIdxs[count] = slot == 0 ? Players24::RoomMiiOfAid(aid) : 0xFF;
+                count++;
+            }
+        }
+        return count;
+    }
+
+    const RKNet::Controller* controller = RKNet::Controller::sInstance;
+    const RKNet::ControllerSub* sub = &controller->subs[0];
+    if (sub->connectionUserDatas[sub->localAid].playersAtConsole == 0) sub = &controller->subs[1];
+    for (u8 aid = 0; aid < 12; aid++) {
+        if (sub->availableAids & (1 << aid)) {
+            const u8 players = sub->connectionUserDatas[aid].playersAtConsole;
+            for (u8 slot = 0; slot < players && count < maxCount; slot++) {
+                aids[count] = aid;
+                slots[count] = slot;
+                miiIdxs[count] = aid * 2 + slot;
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+/*
+24 rows: the pack's 12 (Member00-11 in two columns at x -170 and 170, their arrows at -25 and 25, a row every 40 from
+y 120) in the same two columns, 12 rows each, scaled to 0.58 around x 0 and a row every 25 from y 124: row 2k and
+2k + 1 side by side, from the variants of row k % 6. The screen is 608 wide whatever the TV (16:9 stretches it), so
+the rows stay inside x -150 to 150. The control's four transforms, the third being the animation's delta, which stays;
+12 rows put back what was loaded.
+*/
+void ExtendedTeamSelect::PlaceEntries(bool is24) {
+    const float scale = 0.58f;
+    for (u32 idx = 0; idx < this->entryCount; idx++) {
+        UIControl* controls[2] = {&this->teamPlayerControl[idx], &this->teamPlayerArrows[idx]};
+        const PositionAndScale* loaded[2] = {this->entryTransforms[idx], this->arrowTransforms[idx]};
+        const float rowY = 124.0f - 25.0f * (idx / 2);
+        const float baseY = this->entryTransforms[idx][0].position.y;
+        for (int c = 0; c < 2; c++) {
+            PositionAndScale* transforms = controls[c]->positionAndscale;
+            for (int i = 0; i < 4; i++) {
+                if (i == 2) continue;
+                const PositionAndScale& base = loaded[c][i];
+                transforms[i].position.x = is24 ? base.position.x * scale : base.position.x;
+                transforms[i].position.y = is24 ? rowY + (base.position.y - baseY) * scale : base.position.y;
+                transforms[i].scale.x = is24 ? base.scale.x * scale : base.scale.x;
+                transforms[i].scale.z = is24 ? base.scale.z * scale : base.scale.z; //Vec2 is x, z
+            }
+        }
+    }
+}
+
 UIControl* ExtendedTeamSelect::CreateControl(u32 id) {
     const u32 count = this->controlCount;
     this->controlCount++;
@@ -237,7 +315,7 @@ UIControl* ExtendedTeamSelect::CreateControl(u32 id) {
         this->startRaceButton.SetOnClickHandler(this->onStartRaceClickHandler, 0);
         this->startRaceButton.SetOnSelectHandler(this->onStartRaceSelectHandler);
         return &this->startRaceButton;
-    } else if (id >= TEAM_ENTRY_0 && id <= TEAM_ENTRY_11) {
+    } else if (id >= TEAM_ENTRY_0 && id < TEAM_ENTRY_0 + this->entryCount) {
         const u32 idx = id - TEAM_ENTRY_0;
         this->AddControl(count, this->teamPlayerControl[idx], 0);
 
@@ -248,7 +326,7 @@ UIControl* ExtendedTeamSelect::CreateControl(u32 id) {
             nullptr};
 
         char variant[16];
-        snprintf(variant, 16, "Member%02d", idx);
+        snprintf(variant, 16, "Member%02d", idx % 12);
 
         ControlLoader loader(&this->teamPlayerControl[idx]);
         loader.Load("button", "ExpandedTeamPlayerEntry", variant, anims);
@@ -258,20 +336,21 @@ UIControl* ExtendedTeamSelect::CreateControl(u32 id) {
         this->teamPlayerControl[idx].animator.GetAnimationGroupById(2).PlayAnimationAtFrame(1, 0.0f);
 
         this->teamPlayerControl[idx].isHidden = true;
+        memcpy(this->entryTransforms[idx], this->teamPlayerControl[idx].positionAndscale, sizeof(this->entryTransforms[idx]));
         return &this->teamPlayerControl[idx];
-    } else if (id >= TEAM_ENTRY_ARROW_0 && id <= TEAM_ENTRY_ARROW_11) {
-        const u32 idx = id - TEAM_ENTRY_ARROW_0;
+    } else if (id >= TEAM_ENTRY_0 + this->entryCount && id < TEAM_ENTRY_0 + this->entryCount * 2) {
+        const u32 idx = id - TEAM_ENTRY_0 - this->entryCount;
         this->AddControl(count, this->teamPlayerArrows[idx], 0);
 
         char variant[16];
-        snprintf(variant, 16, "player%d", idx + 1);
+        snprintf(variant, 16, "player%d", idx % 12 + 1);
 
         this->teamPlayerArrows[idx].Load(UI::buttonFolder, "ExpandedTeamPlayerArrow", variant, 1, 0, true);
         this->teamPlayerArrows[idx].buttonId = 2 + idx;
         this->teamPlayerArrows[idx].SetOnClickHandler(this->onArrowClickHandler, 0);
         this->teamPlayerArrows[idx].SetOnSelectHandler(this->onArrowSelectHandler);
 
-        if (id == TEAM_ENTRY_ARROW_0) {
+        if (idx == 0) {
             this->teamPlayerArrows[idx].SelectInitial(0);
         }
 
@@ -281,6 +360,7 @@ UIControl* ExtendedTeamSelect::CreateControl(u32 id) {
         }
 
         this->teamPlayerArrows[idx].isHidden = true;
+        memcpy(this->arrowTransforms[idx], this->teamPlayerArrows[idx].positionAndscale, sizeof(this->arrowTransforms[idx]));
         return &this->teamPlayerArrows[idx];
     }
 
@@ -316,12 +396,13 @@ void ExtendedTeamSelect::OnStartRaceClick(PushButton& button, u32 hudSlotId) {
 
 void ExtendedTeamSelect::OnArrowClick(PushButton& button, u32 hudSlotId) {
     u32 id = button.buttonId - 2;
-    this->UpdatePlayerTeam(id, static_cast<ExtendedTeamID>((this->manager->GetPlayerTeam(id) + 1) % TEAM_COUNT));
+    this->UpdatePlayerTeam(id, static_cast<ExtendedTeamID>((this->manager->GetPlayerTeamDeprecated(id) + 1) % TEAM_COUNT)); //the row's
     this->manager->SendUpdateTeamsPacket();
 }
 
 void ExtendedTeamSelect::UpdatePlayerTeam(u32 idx, ExtendedTeamID team) {
     this->manager->SetPlayerTeam(idx, team);
+    if (idx >= this->entryCount) return; //24 rows, 12 if the 24 players patches are off
     ExtendedTeamSelect::ChangeVRButtonColors(this->teamPlayerControl[idx], team);
 
     u8 nr, ng, nb;
@@ -339,7 +420,7 @@ void ExtendedTeamSelect::UpdatePlayerTeam(u32 idx, ExtendedTeamID team) {
 }
 
 void ExtendedTeamSelect::UpdatePlayerTeamByAID(u8 aid, u8 playerIdOnConsole, ExtendedTeamID team) {
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < this->entryCount; ++i) {
         if (this->manager->GetPlayerAID(i, playerIdOnConsole) == aid) {
             this->UpdatePlayerTeam(i, team);
         }

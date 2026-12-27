@@ -46,7 +46,11 @@ struct MiscParams {
     static const u32 index = SECTION_MISC;
     Pulsar::SectionHeader header;
     u32 buttonRemap[4][4]; //0xc [license][ControllerType], see ButtonRemap.hpp; 0 = default buttons
-    u32 reserved[4]; //0x4c
+    u32 regionMagic; //0x4c, 'RGN1': the Region page (Settings/DisplayRegion.cpp, from rr-pulsar) has saved a location
+    u8 displayCountry; //0x50, 0 = Wii location, 1..254 = AnyGlobeChanger country ID
+    u8 displaySubregion; //0x51, 0 = country default, otherwise AnyGlobeChanger state ID
+    u8 displayCountryPadding[2];
+    u32 reserved[2]; //0x54
     PulsarCupId lastSelectedCup; //0x5c
     u32 trackCount; //0x60
 };

@@ -81,7 +81,112 @@ static void RaceUIHeap(HookRegs& regs, u32) {
     regs.gpr[4] = reinterpret_cast<u32>(scene->structsHeaps.heaps[heapIdx]);
 }
 
+/*
+The karts' sound heap of a race (805542d0, the parent of the ExpHeap::Create right after, its size in r3): in MEM2 like
+the race UI's. With 24 racers on the heaviest tracks (THE FIRE, The Frozen Lake Of Stehle, Promise of Annalise, Crash.pul
+of 20/10/2026) MEM2 had no room left, Create returned null and Audio::EngineMgr built its allocator on it (8020f660). It
+goes to MEM1 when MEM2 cannot hold it and MEM1 can.
+*/
+static const u32 minKartSoundHeap = 0x600000;
+/*
+What stays free in that heap for the rest of the race's loading: 1 MB, and the 24 racers' effects (InitRaceEffects
+puts them in MEM2 only with 2 MB free there). With 1 MB only they went to MEM1 and emptied it: THE FIRE (84.szs)
+crashed in Effects::Player::LoadEffects (806918f4, a null array) with 0x231e8 left in MEM1, Crash.pul of 20/10/2026.
+*/
 static const u32 raceEffectsRoom = 0x200000;
+static const u32 kartSoundReserve = raceEffectsRoom + 0x100000;
+static bool isSoundHeapReduced = false;
+
+/*
+The sizes of the sound heaps (808a13b0, by Audio::EngineMgr's mode at +0x104, 1 in a race): the race's ExpHeap gets
+the size + 0x100 (806fe084, already read when KartSoundHeap runs), then the nw4r SoundHeap inside it the size itself
+(806fdffc, right after). A smaller ExpHeap alone left the SoundHeap without room, so never made, and the first sound
+loaded used its null heap (Crash.pul of 20/10/2026 20:49, Promise of Annalise: 801994e4 from DVDSoundArchive). The
+size is lowered for that race and put back on its first frame. PAL only (not in the region map's ranges).
+*/
+static u32* soundHeapSizeEntry = nullptr;
+static u32 savedSoundHeapSize = 0;
+static void RestoreSoundHeapSize() {
+    if(soundHeapSizeEntry == nullptr) return;
+    *soundHeapSizeEntry = savedSoundHeapSize;
+    soundHeapSizeEntry = nullptr;
+}
+static bool LowerSoundHeapSize(u32 heapSize) {
+    RestoreSoundHeapSize();
+    u32* sizes = reinterpret_cast<u32*>(Port(0x808a13b0));
+    const u32* mgrHolder = reinterpret_cast<const u32*>(Port(0x809c2350));
+    if(sizes == nullptr || mgrHolder == nullptr || *mgrHolder == 0) return false;
+    const u32 mode = *reinterpret_cast<const u32*>(*mgrHolder + 0x104);
+    if(mode > 4) return false;
+    soundHeapSizeEntry = &sizes[mode];
+    savedSoundHeapSize = *soundHeapSizeEntry;
+    *soundHeapSizeEntry = heapSize - 0x100;
+    return true;
+}
+
+static void KartSoundHeap(HookRegs& regs, u32) {
+    GameScene* scene = reinterpret_cast<GameScene*>(regs.gpr[4]);
+    const u32 size = regs.gpr[3];
+    u32 heapIdx = 1;
+    if(IsReady() && HasExtraRacers() && scene->id == SCENE_ID_RACE) {
+        EGG::Heap* mem1 = scene->structsHeaps.heaps[0];
+        EGG::Heap* mem2 = scene->structsHeaps.heaps[1];
+        const u32 free1 = mem1 != nullptr ? mem1->getAllocatableSize(-8) : 0;
+        const u32 free2 = mem2 != nullptr ? mem2->getAllocatableSize(-8) : 0;
+        u32 newSize = size;
+        /*
+        Whole only with the room after it for the effects: THE FIRE (84.szs) had the 10 MB in MEM2 and less than 2 MB
+        after them, so its 24 racers' effects went to MEM1 and emptied it (dolphin.log of 20/10/2026 21:32: the 6.8 MB
+        heap at 68 bytes free, then Effects::Player::LoadEffects at 806918f4).
+        */
+        if(free2 >= size + mem2Spare + kartSoundReserve) heapIdx = 1;
+        else if(free1 >= size + mem1Spare + kartSoundReserve) heapIdx = 0;
+        else {
+            /*
+            Neither has room (10 MB asked, 9.6 free in MEM2 and 6.8 in MEM1 on those tracks, dolphin.log of 20/10/2026):
+            the heap a little smaller where there is most room, rather than none. The race's sounds take less than the
+            whole of it; if one did not fit it would not load, where a missing heap crashed the race.
+            */
+            const u32 room1 = free1 > mem1Spare ? free1 - mem1Spare : 0;
+            const u32 room2 = free2 > mem2Spare ? free2 - mem2Spare : 0;
+            heapIdx = room1 > room2 ? 0 : 1;
+            const u32 room = room1 > room2 ? room1 : room2;
+            //What the race still takes from that heap after it (models, the 24 players' race heap) keeps some room
+            newSize = (room > kartSoundReserve ? room - kartSoundReserve : 0) & ~0x1F;
+            if(newSize < minKartSoundHeap) newSize = size; //too little to be of use: as the game did
+            if(newSize != size && !LowerSoundHeapSize(newSize)) newSize = size; //both or neither
+            regs.gpr[3] = newSize;
+            isSoundHeapReduced = newSize != size;
+        }
+        if(heapIdx == 0 || newSize != size) {
+            OSReport("[VK 24P] karts' sound heap (0x%x): MEM1 0x%x free, MEM2 0x%x free, 0x%x in MEM%d\n", size, free1, free2, newSize, heapIdx + 1);
+        }
+    }
+    regs.gpr[4] = reinterpret_cast<u32>(scene->structsHeaps.heaps[heapIdx]);
+}
+
+//The free memory once the race runs, said once per race when the sound heap had to be made smaller: how much the
+//race still took after it, to know whether its reserve is right
+static void ReportRaceMemoryAfterSound() {
+    RestoreSoundHeapSize();
+    if(!isSoundHeapReduced) return;
+    const GameScene* scene = GameScene::GetCurrent();
+    if(scene == nullptr || scene->id != SCENE_ID_RACE) return;
+    EGG::Heap* mem1 = scene->structsHeaps.heaps[0];
+    EGG::Heap* mem2 = scene->structsHeaps.heaps[1];
+    //The sound heap's room left (the nw4r SoundHeap at Audio::EngineMgr + 4, its frame heap's head at 0x3c, tail at 0x40)
+    u32 soundFree = 0;
+    const u32* mgrHolder = reinterpret_cast<const u32*>(Port(0x809c2350));
+    if(mgrHolder != nullptr && *mgrHolder != 0) {
+        const u32 frameHeap = *reinterpret_cast<const u32*>(*mgrHolder + 0x20);
+        if(frameHeap != 0) soundFree = *reinterpret_cast<const u32*>(frameHeap + 0x40) - *reinterpret_cast<const u32*>(frameHeap + 0x3c);
+    }
+    OSReport("[VK 24P] race running: MEM1 0x%x free, MEM2 0x%x free, sound heap 0x%x free\n",
+        mem1 != nullptr ? mem1->getAllocatableSize(-8) : 0, mem2 != nullptr ? mem2->getAllocatableSize(-8) : 0, soundFree);
+    isSoundHeapReduced = false;
+}
+static RaceFrameHook reportRaceMemoryAfterSound(ReportRaceMemoryAfterSound);
+
 typedef void (*InitRaceEffectsFunc)(void* mgr);
 typedef EGG::Heap* (*BecomeCurrentFunc)(const EGG::Heap* heap);
 static void InitRaceEffects(void* mgr) {
@@ -317,6 +422,7 @@ static const HookPatch hooks[] ={
     { 0x8051a6c4, 0x3c608038, EndEffectInfo, true },
     { 0x80554270, 0x4bfc6d15, BeginRaceCreation, true },
     { 0x80621f4c, 0x80840c98, RaceUIHeap, false },
+    { 0x805542d0, 0x80840c98, KartSoundHeap, false },
     { 0x805af698, 0x480000dd, BeginRaceGraphics, true },
     { 0x805af69c, 0x480000c0, EndRaceGraphics, true },
     { 0x80554b4c, 0x807fd730, BeginSimulationFrame, true },

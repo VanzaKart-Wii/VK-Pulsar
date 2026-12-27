@@ -41,6 +41,7 @@ public:
     UIControl* CreateExternalControl(u32 id) override { return nullptr; }
     UIControl* CreateControl(u32 id) override;
     void SetButtonHandlers(PushButton& button) override;
+    void Close(); //when the game goes on without waiting for the player, also in the middle of a prompt
 
 private:
     enum State {

@@ -5,18 +5,53 @@
 #include <Network/PacketExpansion.hpp>
 #include <Gamemodes/KO/KORaceEndPage.hpp>
 #include <Settings/SettingsParam.hpp>
+#include <Race/Players24/Players24.hpp>
+#include <Race/Players24/Online24.hpp>
 
 namespace Pulsar {
 namespace KO {
+
+/*
+KO in a 24 players room (Race/Players24/Online24.hpp): every console has one player, the racers are the 24 entries
+table (Players24::AidOfPlayer) and the scenarios still say 12. The host always wins mode is off there with KO
+(PulROOM.cpp): its way of taking the KO'd consoles out mid-set (KOHost.cpp) only knows 12 racers, the vote's
+(PatchAidsBeforeSELECTStageMgrSetup, KOMisc.cpp) goes through the 24 players allocation.
+*/
+u8 Mgr::AidOfPlayer(u8 playerId) {
+    if (playerId >= maxPlayers) return 0xFF;
+    if (Players24::IsOnline24()) return Players24::AidOfPlayer(playerId);
+    if (playerId >= 12) return 0xFF;
+    return RKNet::Controller::sInstance->aidsBelongingToPlayerIds[playerId];
+}
+
+u8 Mgr::PlayersAtAid(const RKNet::ControllerSub& sub, u8 aid) {
+    if (aid == sub.localAid) return sub.localPlayerCount;
+    if (aid < 12) return sub.connectionUserDatas[aid].playersAtConsole;
+    if (aid < maxAids) return Players24::PlayersAtAid(aid);
+    return 0;
+}
+
+u8 Mgr::GetPlayerCount() {
+    u8 count = System::sInstance->nonTTGhostPlayersCount;
+    if (Players24::IsOnline24() && Players24::GetRacePlayerCount() > count) count = Players24::GetRacePlayerCount();
+    return count > maxPlayers ? maxPlayers : count;
+}
+
+u8 Mgr::GetRacePoints(u8 playerCount, u8 position) {
+    if (position < 1) position = 1;
+    if (playerCount <= 12) return Racedata::pointsRoom[playerCount - 1][position - 1];
+    return position == 1 ? 27 : position == 2 ? 24 : 25 - position; //Players24::UpdatePoints24
+}
 
 Mgr::Mgr() : winnerPlayerId(0xFF), isSpectating(false), hasSwapped(false) {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
     this->baseLocPlayerCount = sub.localPlayerCount;
-    for (int aid = 0; aid < 12; ++aid) {
+    for (int aid = 0; aid <= maxAids; ++aid) {
         this->status[aid][0] = NORMAL;
         this->status[aid][1] = NORMAL;
     }
+    for (int playerId = 0; playerId < maxPlayers; ++playerId) this->wouldBeOut[playerId] = false;
     this->ResetRace();
 }
 Mgr::~Mgr() {
@@ -32,7 +67,7 @@ void Mgr::AddRaceStats() {
         Stats& stats = this->stats[hudSlot];
         if (stats.boolCountArray >= arbitraryAlmostDied) ++stats.final.almostKOdCounter;
         const u8 pos = Raceinfo::sInstance->players[scenario.settings.hudPlayerIds[hudSlot]]->position;
-        stats.percentageSum += static_cast<float>(pos) / static_cast<float>(System::sInstance->nonTTGhostPlayersCount);  // this allows higher precision across multiple races
+        stats.percentageSum += static_cast<float>(pos) / static_cast<float>(GetPlayerCount());  // this allows higher precision across multiple races
         stats.final.finalPercentageSum = static_cast<u8>(stats.percentageSum * 100);
     }
 
@@ -41,18 +76,18 @@ void Mgr::AddRaceStats() {
 
 void Mgr::CalcWouldBeKnockedOut() {
     const Raceinfo* raceInfo = Raceinfo::sInstance;
-    const u8 playerCount = System::sInstance->nonTTGhostPlayersCount;
+    const u8 playerCount = GetPlayerCount();
+    if (playerCount == 0) return;
     const RacedataScenario& scenario = Racedata::sInstance->menusScenario;
-    const u8* pointsArray = &Racedata::pointsRoom[playerCount - 1][0];
 
-    PlayerPosition players[12];
+    PlayerPosition players[maxPlayers];
     for (u8 curPlayerId = 0; curPlayerId < playerCount; ++curPlayerId) {
         this->wouldBeOut[curPlayerId] = false;
         players[curPlayerId].playerId = curPlayerId;
 
         if (this->racesPerKO > 1) {
-            const u8 wouldBePoints = pointsArray[raceInfo->players[curPlayerId]->position - 1];
-            players[curPlayerId].position = scenario.players[curPlayerId].score + wouldBePoints;
+            const u8 wouldBePoints = GetRacePoints(playerCount, raceInfo->players[curPlayerId]->position);
+            players[curPlayerId].position = Players24::GetPlayer(scenario, curPlayerId).score + wouldBePoints;
         } else {
             players[curPlayerId].position = raceInfo->players[curPlayerId]->position;
         }
@@ -114,7 +149,9 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
     const Raceinfo* raceinfo = Raceinfo::sInstance;
-    const u8 playerCount = system->nonTTGhostPlayersCount;
+    const u8 playerCount = GetPlayerCount();
+    //The leaderboard's rows: the positions below only go as far as both
+    const u8 rankCount = nitems < playerCount ? nitems : playerCount;
     self->alwaysFinal = System::sInstance->IsContext(PULSAR_KOFINAL);
     SectionParams* sectionParams = SectionMgr::sInstance->sectionParams;
     const u32 currentRaceNumber = sectionParams->onlineParams.currentRaceNumber + 1;
@@ -122,8 +159,8 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
 
     u8 disconnectedKOs = 0;
     for (int playerId = 0; playerId < playerCount; ++playerId) {
-        const u8 aid = controller->aidsBelongingToPlayerIds[playerId];
-        if (aid >= 12) continue;
+        const u8 aid = AidOfPlayer(playerId);
+        if (aid >= maxAids) continue;
 
         if (((1 << aid) & sub.availableAids) == 0) {
             self->SetDisconnected(playerId);
@@ -164,15 +201,15 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
         return;
     }
 
-    if (self->racesPerKO > 1) {
-        u32 koThresholdPosition = playerCount - koCount;
+    if (self->racesPerKO > 1 && koCount < rankCount) {
+        u32 koThresholdPosition = rankCount - koCount;
         u32 tieScore = playerArr[koThresholdPosition].totalScore;
 
         int tiedPlayersCount = 0;
         int playersInKOPosition = 0;
         int playersNotInKOPosition = 0;
 
-        for (int position = 0; position < playerCount; ++position) {
+        for (int position = 0; position < rankCount; ++position) {
             if (playerArr[position].totalScore == tieScore) {
                 ++tiedPlayersCount;
                 if (position >= koThresholdPosition) {
@@ -184,7 +221,7 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
         }
 
         if (playersInKOPosition > 0 && playersNotInKOPosition > 0) {
-            for (int position = 0; position < playerCount; ++position) {
+            for (int position = 0; position < rankCount; ++position) {
                 if (playerArr[position].totalScore == tieScore) {
                     self->SetTie(playerArr[position].playerId, playerArr[koThresholdPosition].playerId);
                     hasTies = true;
@@ -195,7 +232,7 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
                 koCount = 0;
             }
         } else if (tiedPlayersCount == koCount) {
-            for (int position = 0; position < playerCount; ++position) {
+            for (int position = 0; position < rankCount; ++position) {
                 if (playerArr[position].totalScore == tieScore) {
                     self->SetKOd(playerArr[position].playerId);
                 }
@@ -203,9 +240,10 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
         }
 
         if (!hasTies && isKoRace) {
-            for (int idx = 0; idx < 12; ++idx) {
-                scenario.players[idx].score = 0;
-                scenario.players[idx].previousScore = 0;
+            for (int idx = 0; idx < (Players24::IsOnline24() ? maxPlayers : 12); ++idx) {
+                RacedataPlayer& player = Players24::GetPlayer(scenario, idx);
+                player.score = 0;
+                player.previousScore = 0;
             }
         }
     }
@@ -213,7 +251,9 @@ void Mgr::ProcessKOs(Pages::GPVSLeaderboardUpdate::Player* playerArr, size_t nit
     if (koCount > 0) {
         for (int idx = 0; idx < koCount; ++idx) {
             u8 playerId;
-            u32 position = (playerCount - 1) - idx;
+            const u8 positions = self->racesPerKO == 1 ? playerCount : rankCount;
+            if (idx >= positions) break;
+            u32 position = (positions - 1) - idx;
 
             if (self->racesPerKO == 1) {
                 playerId = raceinfo->playerIdInEachPosition[position];
@@ -277,8 +317,8 @@ void Mgr::Update() {
         if (winnerPlayerId != 0xFF) {
             const RKNet::Controller* controller = RKNet::Controller::sInstance;
             const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-            if (controller->aidsBelongingToPlayerIds[winnerPlayerId] == sub.localAid) {
-                for (int aid = 0; aid < 12; ++aid) {
+            if (AidOfPlayer(winnerPlayerId) == sub.localAid) {
+                for (int aid = 0; aid < maxAids; ++aid) {
                     if (((1 << aid) & sub.availableAids) == 0 || aid == sub.localAid) continue;
 
                     Stats& stats = self->stats[0];
@@ -298,10 +338,10 @@ RaceFrameHook koUpdate(Mgr::Update);
 void Mgr::PatchAids(RKNet::ControllerSub& sub) const {
     u32 availableAids = sub.availableAids;
     const u8 localAid = sub.localAid;
-    for (u8 aid = 0; aid < 12; ++aid) {
+    for (u8 aid = 0; aid < maxAids; ++aid) {
         bool isConsoleOut = false;
         const bool isMainOut = this->IsKOdAid(aid, 0) || this->IsDisconnectedAid(aid, 0);
-        u8 aidPlayerCount = aid == localAid ? sub.localPlayerCount : sub.connectionUserDatas[aid].playersAtConsole;
+        u8 aidPlayerCount = PlayersAtAid(sub, aid);
 
         if (aidPlayerCount <= 1)
             isConsoleOut = isMainOut;
@@ -318,9 +358,10 @@ void Mgr::PatchAids(RKNet::ControllerSub& sub) const {
             aidPlayerCount = 0;
         }
 
+        //Past aid 11 the bit is enough: the 24 players allocation counts a console only with it (Players24::PlayersAtAid)
         if (aid == localAid)
             sub.localPlayerCount = aidPlayerCount;
-        else
+        else if (aid < 12)
             sub.connectionUserDatas[aid].playersAtConsole = aidPlayerCount;
     }
     sub.availableAids = availableAids;
@@ -329,14 +370,14 @@ void Mgr::PatchAids(RKNet::ControllerSub& sub) const {
 u32 Mgr::GetAidAndSlotFromPlayerId(u8 playerId) const {
     const RKNet::Controller* controller = RKNet::Controller::sInstance;
     const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-    const u8 aid = controller->aidsBelongingToPlayerIds[playerId];
-    const u8 localAid = sub.localAid;
+    const u8 aid = AidOfPlayer(playerId);
+    if (aid >= maxAids) return maxAids; //the row of nobody
     u8 slot = 0;
 
-    if ((aid == localAid && sub.localPlayerCount == 2) || (aid != localAid && sub.connectionUserDatas[aid].playersAtConsole == 2)) {
-        if (playerId > 0 && controller->aidsBelongingToPlayerIds[playerId - 1] == aid)
+    if (PlayersAtAid(sub, aid) == 2) {
+        if (playerId > 0 && AidOfPlayer(playerId - 1) == aid)
             slot = 1;
-        else if (playerId < 11 && this->status[aid][0] == KOD && controller->aidsBelongingToPlayerIds[playerId + 1] != aid)
+        else if (playerId < maxPlayers - 1 && this->status[aid][0] == KOD && AidOfPlayer(playerId + 1) != aid)
             slot = 1;
     }
     return (slot << 16) | aid;  // 10001
@@ -373,7 +414,7 @@ PageId Mgr::KickPlayersOut(PageId defaultId) {  // only called if KOMode
     Mgr* mgr = system->koMgr;
     RacedataScenario& scenario = Racedata::sInstance->racesScenario;
     const bool isMainOut = mgr->IsKOdPlayerId(scenario.settings.hudPlayerIds[0]) || mgr->IsDisconnectedPlayerId(scenario.settings.hudPlayerIds[0]);
-    if (system->nonTTGhostPlayersCount > 2) {
+    if (GetPlayerCount() > 2) {
         if (scenario.localPlayerCount == 1) {
             const RKNet::Controller* controller = RKNet::Controller::sInstance;
             const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];

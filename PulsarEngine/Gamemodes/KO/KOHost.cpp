@@ -25,7 +25,8 @@ void HAWChangeData() {
     RKNet::Controller* controller = RKNet::Controller::sInstance;
     RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
     const u8 localAid = sub.localAid;
-    if (system->IsContext(PULSAR_MODE_KO)) {
+    //Not in a 24 players room: the host always wins mode is off there with KO (PulROOM.cpp, KOMgr.cpp)
+    if (system->IsContext(PULSAR_MODE_KO) && !Players24::IsOnline24()) {
         u8 oldAidsBelonging[12];
         u8 oldPlayerIds[12][2];
 

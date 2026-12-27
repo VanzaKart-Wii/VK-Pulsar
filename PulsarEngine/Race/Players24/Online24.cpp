@@ -43,8 +43,9 @@ bool IsOnline24() {
     if(controller->roomType != RKNet::ROOMTYPE_FROOM_HOST && controller->roomType != RKNet::ROOMTYPE_FROOM_NONHOST) return false;
     const System* system = System::sInstance;
     if(system == nullptr || !system->IsContext(PULSAR_PLAYERS24)) return false;
-    return !system->IsContext(PULSAR_VR) && !system->IsContext(PULSAR_MODE_KO) && !system->IsContext(PULSAR_MODE_OTT)
-        && !system->IsContext(PULSAR_EXTENDEDTEAMS);
+    //Extended teams, OTT and KO too (UI/ExtendedTeamSelect/ExtendedTeamSelect.cpp, Gamemodes/OnlineTT/OnlineTT.cpp,
+    //Gamemodes/KO/KOMgr.cpp)
+    return !system->IsContext(PULSAR_VR);
 }
 
 static bool InRace24() { return RKNet::PacketMgr::sInstance != nullptr && IsOnline24(); }
@@ -90,14 +91,15 @@ bool HasNoMiiSlot(u8 id) {
     if(id >= vanillaPlayers && HasRacerMii(id)) return false;
 #endif
     if(IsOnlineCPU(id)) return true;
-    return id >= vanillaPlayers && !HasRacerMii(id);
+    return id >= vanillaPlayers && !HasRacerMapMii(id);
 }
 
 bool ShowsCharacter(u8 id) { return HasNoMiiSlot(id); }
 
 bool KeepsCharacterHead(u8 id) {
     if(!IsOnline24() || id >= maxPlayers) return false;
-    return id >= vanillaPlayers || IsOnlineCPU(id) || HasExtraRacers();
+    if(IsOnlineCPU(id)) return true;
+    return id >= vanillaPlayers && !HasRacerMii(id);
 }
 
 static const wchar_t defaultMiiName[] = L"Player";
@@ -566,6 +568,9 @@ static const void* GetRACEDATAPacket(const RKNet::PacketMgr* mgr, u32 id) {
 
 static const WordPatch words[] ={
 #include <Race/Players24/Online24Net.inc>
+    //Once one of the first 12 consoles has left, a console past the 12th owns an id below 12: its racer was taken for absent
+    { 0x8065119c, 0x2815000c, 0x28150018 }, //SELECTStageMgr, the racers of the next race
+    { 0x806516ac, 0x2818000c, 0x28180018 }, //SELECTStageMgr, their place in the friend roster
 };
 
 static const HookPatch hooks[] ={

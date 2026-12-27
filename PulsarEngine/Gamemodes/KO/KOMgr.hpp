@@ -21,6 +21,18 @@ class Mgr {
    public:
     static const u16 spectatorVote = 0x45;
     static const u32 arbitraryAlmostDied = 60;  // 60 frames in danger in the last 5s = almost out
+    //Aids and racers of a 24 players room (Race/Players24/Online24.hpp), one player per console there
+    static const u32 maxAids = 24;
+    static const u32 maxPlayers = 24;
+
+    //The aid of a racer: the 24 entries table in a 24 players room, aidsBelongingToPlayerIds (12) elsewhere
+    static u8 AidOfPlayer(u8 playerId);
+    //Players at a console: connectionUserDatas stops at aid 11
+    static u8 PlayersAtAid(const RKNet::ControllerSub& sub, u8 aid);
+    //The race's real racers: past 12 the scenarios say 12 (Race/Players24), nonTTGhostPlayersCount with them
+    static u8 GetPlayerCount();
+    //What a finish gives: Racedata::pointsRoom up to 12 racers, the 24 players scoring past them
+    static u8 GetRacePoints(u8 playerCount, u8 position);
 
     struct PlayerPosition {
         u8 position;
@@ -63,7 +75,7 @@ class Mgr {
             stats.boolCountArray = 0;
             this->posTrackerAnmFrames[i] = 0;
         }
-        for (int i = 0; i < 12; ++i) {
+        for (int i = 0; i < maxAids; ++i) {
             if (this->status[i][0] == TIE) this->status[i][0] = NORMAL;
             if (this->status[i][1] == TIE) this->status[i][1] = NORMAL;
         }
@@ -110,7 +122,7 @@ class Mgr {
     }
 
     bool GetWouldBeKnockedOut(u8 playerId) const {
-        return this->wouldBeOut[playerId];
+        return playerId < maxPlayers && this->wouldBeOut[playerId];
     }
 
     bool GetIsSwapped() const { return this->hasSwapped; }
@@ -128,8 +140,8 @@ class Mgr {
         this->status[aidSlot & 0xFFFF][aidSlot >> 16] = status;
     }
 
-    u8 status[12][2];  // Indexed by [aid][hudslot]
-    bool wouldBeOut[12];
+    u8 status[maxAids + 1][2];  // Indexed by [aid][hudslot], the last row for a racer without an aid
+    bool wouldBeOut[maxPlayers];
 
     u8 baseLocPlayerCount;  // Player count when GP started
     bool hasSwapped;  // Controller swap status

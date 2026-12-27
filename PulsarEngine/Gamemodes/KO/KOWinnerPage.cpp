@@ -74,7 +74,7 @@ void WinnerPage::AfterControlUpdate() {
         const Mgr* mgr = System::sInstance->koMgr;
         RKNet::Controller* controller = RKNet::Controller::sInstance;
         const RKNet::ControllerSub& sub = controller->subs[controller->currentSub];
-        const u8 winnerAid = controller->aidsBelongingToPlayerIds[mgr->winnerPlayerId];
+        const u8 winnerAid = Mgr::AidOfPlayer(mgr->winnerPlayerId); //past 12 racers in a 24 players room
         const Mgr::Stats::Final* finalStats;
         if (sub.localAid == winnerAid)
             finalStats = &mgr->stats[0].final;

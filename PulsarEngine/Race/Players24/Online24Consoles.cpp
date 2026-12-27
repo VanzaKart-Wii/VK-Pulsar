@@ -37,6 +37,7 @@ typedef BOOL (*GetConnectionUserDataFunc)(u8 aid, RKNet::ConnectionUserData* dat
 typedef void (*ControllerFunc)(RKNet::Controller* controller);
 static void* updateSubsOriginal = nullptr;
 static void UpdateSubsAndVR(RKNet::Controller* controller) {
+    CheckDiscId();
     reinterpret_cast<ControllerFunc>(updateSubsOriginal)(controller);
     const u32 current = controller->currentSub & 1;
     const RKNet::ControllerSub& sub = controller->subs[current];
@@ -47,7 +48,8 @@ static void UpdateSubsAndVR(RKNet::Controller* controller) {
         else {
             RKNet::ConnectionUserData data;
             data.playersAtConsole = 0;
-            if(reinterpret_cast<GetConnectionUserDataFunc>(Port(0x800d4ac8))(aid, &data)) count = data.playersAtConsole;
+            const GetConnectionUserDataFunc getData = reinterpret_cast<GetConnectionUserDataFunc>(Port(0x800d4ac8));
+            if(getData != nullptr && getData(aid, &data)) count = data.playersAtConsole;
         }
         playersAt[current][aid] = count;
     }

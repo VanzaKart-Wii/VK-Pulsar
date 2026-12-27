@@ -23,6 +23,7 @@
 #include <Gamemodes/KO/KOWinnerPage.hpp>
 #include <Settings/UI/SettingsPanel.hpp>
 #include <Settings/UI/SettingsPageSelect.hpp>
+#include <Settings/UI/RegionPage.hpp>
 #include <UI/ButtonRemap/ButtonRemapPage.hpp>
 #include <UI/RoomKick/RoomKickPage.hpp>
 #include <UI/SelectStage/VariantSelect.hpp>
@@ -42,6 +43,11 @@ kmCall(0x8063504c, CreateSection);
 kmWrite32(0x80635058, 0x60000000);
 
 void ExpSection::CreatePages(ExpSection& self, SectionId id) {
+    if(id == SECTION_P1_WIFI) { //the Region page (from rr-pulsar) has the WFC section to itself
+        self.hasAutoVote = false;
+        memset(&self.pulPages, 0, sizeof(Page*) * PULPAGE_MAX);
+        if(RegionPage::CreatePages(self)) return;
+    }
     const System* system = System::sInstance;
     self.hasAutoVote = (system != nullptr && id >= SECTION_P1_WIFI_FROOM_VS_VOTING && id <= SECTION_P2_WIFI_FROOM_COIN_VOTING && system->IsContext(PULSAR_HAW));
     if(!self.hasAutoVote) self.CreateSectionPages(id);
@@ -250,6 +256,9 @@ void ExpSection::CreateAndInitPage(ExpSection& self, u32 id) {
             break;
         case ButtonRemapPage::id:
             page = new ButtonRemapPage;
+            break;
+        case RegionPage::id:
+            page = new RegionPage;
             break;
         case RoomKickPage::id:
             page = new RoomKickPage;

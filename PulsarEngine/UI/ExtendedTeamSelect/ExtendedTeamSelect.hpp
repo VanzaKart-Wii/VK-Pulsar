@@ -63,42 +63,32 @@ class ExtendedTeamSelect : public Pages::MenuInteractable {
     PtmfHolder_2A<ExtendedTeamSelect, void, PushButton&, u32> onArrowClickHandler;
     PtmfHolder_2A<ExtendedTeamSelect, void, PushButton&, u32> onArrowSelectHandler;
 
+    //A row per player of the room: 12, or 24 in the 24 players rooms (Race/Players24/Online24.hpp), one per console
+    static const u32 MAX_ENTRIES = 24;
+
+    //The rows' controls follow the first three, entryCount of them and then their arrows
     enum InternalControls {
         INSTRUCTION_TEXT,
         BUSY_SYMBOL,
         START_RACE_BUTTON,
-        TEAM_ENTRY_0,
-        TEAM_ENTRY_1,
-        TEAM_ENTRY_2,
-        TEAM_ENTRY_3,
-        TEAM_ENTRY_4,
-        TEAM_ENTRY_5,
-        TEAM_ENTRY_6,
-        TEAM_ENTRY_7,
-        TEAM_ENTRY_8,
-        TEAM_ENTRY_9,
-        TEAM_ENTRY_10,
-        TEAM_ENTRY_11,
-        TEAM_ENTRY_ARROW_0,
-        TEAM_ENTRY_ARROW_1,
-        TEAM_ENTRY_ARROW_2,
-        TEAM_ENTRY_ARROW_3,
-        TEAM_ENTRY_ARROW_4,
-        TEAM_ENTRY_ARROW_5,
-        TEAM_ENTRY_ARROW_6,
-        TEAM_ENTRY_ARROW_7,
-        TEAM_ENTRY_ARROW_8,
-        TEAM_ENTRY_ARROW_9,
-        TEAM_ENTRY_ARROW_10,
-        TEAM_ENTRY_ARROW_11,
-        CONTROL_COUNT
+        TEAM_ENTRY_0
     };
+
+    //The players shown, in the order of the rows, the same on every console (the packets' teams follow it)
+    u32 GetEntries(u8* aids, u8* slots, u8* miiIdxs, u32 maxCount) const;
+    //The pack's 12 rows (two columns of 6), or 24 in the same two columns from the same variants
+    void PlaceEntries(bool is24);
 
     CtrlMenuInstructionText instructionText;
     BusySymbol busySymbol;
     PushButton startRaceButton;
-    LayoutUIControl teamPlayerControl[12];
-    PushButton teamPlayerArrows[12];
+    LayoutUIControl teamPlayerControl[MAX_ENTRIES];
+    PushButton teamPlayerArrows[MAX_ENTRIES];
+    PositionAndScale entryTransforms[MAX_ENTRIES][4]; //as loaded, for PlaceEntries
+    PositionAndScale arrowTransforms[MAX_ENTRIES][4];
+    u32 entryCount;
+    u8 lastEntries[MAX_ENTRIES]; //aid * 2 + slot of every row, to tell when the rows change
+    u32 lastEntryCount;
     MiiGroup* miiGroup;
     ExtendedTeamManager* manager;
 

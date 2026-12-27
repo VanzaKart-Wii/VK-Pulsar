@@ -1,12 +1,17 @@
 #include <UI/RoomKick/RoomKickPage.hpp>
+#include <Race/Players24/Players24.hpp>
+#include <Race/Players24/Online24.hpp>
 
 namespace Pulsar {
 namespace UI {
 
 RoomKickPage::RoomKickPage() {
+    //Made with the room's section, before anyone knows the room will have 24 players: 24 whenever there can be 24
+    miiCount = Players24::IsReady() ? maxMiis : 12;
+    shownMiis = 12;
     hasBackButton = true;
     externControlCount = 0;
-    internControlCount = 13;
+    internControlCount = miiCount + 1;
     extraControlNumber = 0;
     controlSources = 2;
     titleBmg = BMG_KICK_BOTTOM;
@@ -49,6 +54,29 @@ void RoomKickPage::BeforeEntranceAnimations() {
 
     this->nextPageId = PAGE_NONE;
     this->prevPageId = PAGE_FRIEND_ROOM;
+
+    const bool is24 = this->miiCount > 12 && Players24::IsHostingRoom24();
+    this->shownMiis = is24 ? this->miiCount : 12;
+    this->PlaceMiis(is24);
+}
+
+/*
+24 Miis: the pack's KickMii0-11 (two rows of 6, x -150 to 150 every 60, y 75 and -55) as three rows of 8, x -210 to
+210 every 60 and y 100, 30 and -40, above the name (the menus are 608 wide whatever the TV). The control's four
+transforms, the third being the animation's delta, which stays; 12 Miis put back what was loaded.
+*/
+void RoomKickPage::PlaceMiis(bool is24) {
+    for(u32 idx = 0; idx < this->miiCount; ++idx) {
+        const PositionAndScale* loaded = this->miiTransforms[idx];
+        const float dx = is24 ? -210.0f + 60.0f * (idx % 8) - loaded[0].position.x : 0.0f;
+        const float dy = is24 ? 100.0f - 70.0f * (idx / 8) - loaded[0].position.y : 0.0f;
+        PositionAndScale* transforms = this->miis[idx].positionAndscale;
+        for(int i = 0; i < 4; ++i) {
+            if(i == 2) continue;
+            transforms[i].position.x = loaded[i].position.x + dx;
+            transforms[i].position.y = loaded[i].position.y + dy;
+        }
+    }
 }
 
 void RoomKickPage::BeforeControlUpdate() {
@@ -57,38 +85,42 @@ void RoomKickPage::BeforeControlUpdate() {
     if(sub->connectionUserDatas[sub->localAid].playersAtConsole == 0)
         sub = &controller->subs[1];
 
+    //A 24 players room: every console of aids 0-23 (one player each), the Mii of its bubble (Race/Players24/Online24Room.cpp)
+    const bool is24 = this->shownMiis > 12;
+    const u8 localAid = controller->subs[controller->currentSub].localAid;
     int idx = 0;
-    for(int aid = 0; aid < 12; ++aid) {
-        if(sub->availableAids & (1 << aid)) {
-            for(int player = 0; player < sub->connectionUserDatas[aid].playersAtConsole; ++player) {
-                this->miiIdx[idx] = aid * 2 + player;
-                this->aidIdx[idx] = aid;
+    for(int aid = 0; aid < (is24 ? 24 : 12); ++aid) {
+        const u8 players = is24 ? Players24::PlayersAtAid(aid)
+            : (sub->availableAids & (1 << aid)) ? sub->connectionUserDatas[aid].playersAtConsole : 0;
+        for(int player = 0; player < players && idx < this->shownMiis; ++player) {
+            this->miiIdx[idx] = is24 ? (player == 0 ? Players24::RoomMiiOfAid(aid) : 0xFF) : aid * 2 + player;
+            this->aidIdx[idx] = aid;
 
-                LayoutUIControl& mii = this->miis[idx];
-
-                mii.isHidden = false;
-                mii.SetMiiPane("chara", *this->miiGroup, this->miiIdx[idx], 2);
-                mii.SetMiiPane("chara_shadow", *this->miiGroup, this->miiIdx[idx], 2);
-                mii.SetMiiPane("chara_c_down", *this->miiGroup, this->miiIdx[idx], 2);
-                mii.SetMiiPane("chara_light_01", *this->miiGroup, this->miiIdx[idx], 2);
-                mii.SetMiiPane("chara_light_02", *this->miiGroup, this->miiIdx[idx], 2);
-
-                if (aid == sub->localAid) {
-                    this->miis[idx].animator.GetAnimationGroupById(4).PlayAnimationAtFrame(2, 0.0f);
-                } else {
-                    this->miis[idx].animator.GetAnimationGroupById(4).PlayAnimationAtFrame(1, 0.0f);
-                }
-            
-                mii.SetPaneVisibility("w_null", true);
-
-                ++idx;
+            PushButton& mii = this->miis[idx];
+            mii.isHidden = false;
+            mii.manipulator.inaccessible = false;
+            const bool hasMii = this->miiIdx[idx] < maxMiis && this->miiGroup->GetMii(this->miiIdx[idx]) != nullptr;
+            static const char* panes[5] = { "chara", "chara_shadow", "chara_c_down", "chara_light_01", "chara_light_02" };
+            for(int pane = 0; pane < 5; ++pane) {
+                if(hasMii) mii.SetMiiPane(panes[pane], *this->miiGroup, this->miiIdx[idx], 2);
+                else mii.SetPicturePane(panes[pane], "no_linkmii"); //a console of a 24 players room whose Mii is missing
             }
+
+            if (aid == (is24 ? localAid : sub->localAid)) {
+                this->miis[idx].animator.GetAnimationGroupById(4).PlayAnimationAtFrame(2, 0.0f);
+            } else {
+                this->miis[idx].animator.GetAnimationGroupById(4).PlayAnimationAtFrame(1, 0.0f);
+            }
+
+            mii.SetPaneVisibility("w_null", true);
+
+            ++idx;
         }
     }
 
     this->playerCount = idx;
 
-    for(int remIdx = idx; remIdx < 12; ++remIdx) {
+    for(int remIdx = idx; remIdx < this->miiCount; ++remIdx) {
         this->miis[remIdx].isHidden = true;
         this->miis[remIdx].manipulator.inaccessible = true;
         this->miis[remIdx].SetPicturePane("chara", "no_linkmii");
@@ -106,9 +138,9 @@ void RoomKickPage::BeforeControlUpdate() {
 UIControl* RoomKickPage::CreateControl(u32 id) {
     const u32 count = this->controlCount;
     char variant[0x40];
-    if(id < 12) {
+    if(id < this->miiCount) {
         this->AddControl(count, this->miis[id], 0);
-        snprintf(variant, 0x40, "KickMii%d", id);
+        snprintf(variant, 0x40, "KickMii%d", id % 12);
 
         const char *anims[] = {
             "State", "Offline", "Online", "RandomMatching", "FriendParent", nullptr,
@@ -116,6 +148,7 @@ UIControl* RoomKickPage::CreateControl(u32 id) {
         };
 
         this->miis[id].LoadWithAnims(anims, "button", "KickMii", variant, 1, 0);
+        memcpy(this->miiTransforms[id], this->miis[id].positionAndscale, sizeof(this->miiTransforms[id]));
         
         this->miis[id].animator.GetAnimationGroupById(4).PlayAnimationAtFrame(1, 0.0f);
         this->miis[id].buttonId = id;
@@ -124,7 +157,7 @@ UIControl* RoomKickPage::CreateControl(u32 id) {
         this->controlCount++;
         return &this->miis[id];
     }
-    else if(id == 12) {
+    else if(id == this->miiCount) {
         this->AddControl(count, this->name, 0);
         ControlLoader loader(&this->name);
         const char* brctr = "TeamName";
@@ -203,7 +236,9 @@ void RoomKickPage::OnButtonClick(PushButton& button, u32 hudSlotId) {
             Pages::YesNoPopUp* msgBox = SectionMgr::sInstance->curSection->Get<Pages::YesNoPopUp>();
 
             Text::Info info;
-            info.miis[0] = this->miiGroup->GetMii(this->miiIdx[this->selectedIdx]);
+            const int selected = this->selectedIdx >= 0 ? this->selectedIdx : btnIdx;
+            info.miis[0] = this->miiIdx[selected] < maxMiis ? this->miiGroup->GetMii(this->miiIdx[selected]) : static_cast<Mii*>(nullptr);
+            this->selectedIdx = selected;
             msgBox->Reset();
             msgBox->SetMessageBoxMsg(BMG_KICK_CONFIRM, &info);
             msgBox->PrepareButton(0, BMG_YES, nullptr, 0, this->onYesNoClickHandler);
@@ -221,9 +256,12 @@ void RoomKickPage::OnButtonClick(PushButton& button, u32 hudSlotId) {
 void RoomKickPage::OnButtonSelect(PushButton& button, u32 hudSlotId) {
     const u32 btnIdx = button.buttonId;
     if (btnIdx < this->playerCount) {
-        Text::Info info;
-        info.miis[0] = this->miiGroup->GetMii(this->miiIdx[btnIdx]);
-        this->name.SetMessage(BMG_MII_NAME, &info);
+        Mii* mii = this->miiIdx[btnIdx] < maxMiis ? this->miiGroup->GetMii(this->miiIdx[btnIdx]) : static_cast<Mii*>(nullptr);
+        if(mii != nullptr) {
+            Text::Info info;
+            info.miis[0] = mii;
+            this->name.SetMessage(BMG_MII_NAME, &info);
+        }
         this->selectedIdx = btnIdx;
     }
 }

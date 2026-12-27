@@ -13,7 +13,9 @@
 namespace Pulsar {
 namespace Players24 {
 
-static const u32 extraMiisTextures = 0x4;
+static const u32 uiTexture = 2;
+static const u32 mapTexture = 5;
+static const u32 extraMiisTextures = 1 << uiTexture;
 static const u32 extraMiisSize = 0x10000;
 static const u32 extraMiisMargin = 0x120000 + 0x200000;
 static MiiGroup* extraMiis = nullptr;
@@ -24,7 +26,25 @@ static const u32 menuMiisHeapSize = 0x10000;
 static const u32 menuMiisNeeded = 0xf000;
 static const u32 systemHeapMargin = 0x40000;
 static EGG::ExpHeap* menuMiisHeap = nullptr;
+static u32 menuMiisMapSize = 0;
 static bool inMenuHeap = false;
+
+//MiiGroup::Init reads each texture's width from a table it addresses at 805fa168 (lis r4 / addi r4): the minimap's
+//texture for 12 Miis, with room for its TexObjs, or 0 when the table is not there
+static u32 MapTextureSize() {
+    static u32 size = 0xFFFFFFFF;
+    if(size != 0xFFFFFFFF) return size;
+    size = 0;
+    const u32 address = Port(0x805fa168);
+    if(address == 0) return size;
+    const u32 high = Read32(address);
+    const u32 low = Read32(address + 8);
+    if((high & 0xFFFF0000) != 0x3c800000 || (low & 0xFFFF0000) != 0x38840000) return size;
+    const u32 table = (high << 16) + static_cast<s16>(low & 0xFFFF);
+    const u32 width = *reinterpret_cast<const u16*>(table + mapTexture * 0x10);
+    if(width != 0 && width <= 0x80) size = (width * width * 2 * vanillaPlayers + 0x200 + 0x1f) & ~0x1f;
+    return size;
+}
 
 static MiiGroup* PlayerMiis() {
     const SectionMgr* mgr = SectionMgr::sInstance;
@@ -95,9 +115,17 @@ static EGG::ExpHeap* MenuMiisHeap() {
     if(menuMiisHeap != nullptr) return menuMiisHeap;
     EGG::ExpHeap* system = RKSystem::mInstance.EGGSystem;
     const u32 free = system != nullptr ? system->getAllocatableSize(4) : 0;
-    if(free >= menuMiisHeapSize + systemHeapMargin) menuMiisHeap = EGG::ExpHeap::Create(menuMiisHeapSize, system, 0);
-    OSReport("[VK 24P] Miis 13-24: system heap %u KiB free, %s\n", free >> 10,
-        menuMiisHeap != nullptr ? "64 KiB kept for them" : "they load with the race");
+    const u32 mapSize = MapTextureSize();
+    if(mapSize != 0 && free >= menuMiisHeapSize + mapSize + systemHeapMargin) {
+        menuMiisHeap = EGG::ExpHeap::Create(menuMiisHeapSize + mapSize, system, 0);
+        if(menuMiisHeap != nullptr) menuMiisMapSize = mapSize;
+    }
+    if(menuMiisHeap == nullptr && free >= menuMiisHeapSize + systemHeapMargin) {
+        menuMiisHeap = EGG::ExpHeap::Create(menuMiisHeapSize, system, 0);
+    }
+    OSReport("[VK 24P] Miis 13-24: system heap %u KiB free, %s, %s\n", free >> 10,
+        menuMiisHeap != nullptr ? "a heap kept for them" : "they load with the race",
+        menuMiisMapSize != 0 ? "with their minimap faces" : "without their minimap faces");
     return menuMiisHeap;
 }
 
@@ -108,13 +136,13 @@ void LoadRacerMiisInMenu() {
     if(mgr == nullptr || mgr->sectionParams == nullptr || mgr->curSection == nullptr) return;
     EGG::ExpHeap* heap = MenuMiisHeap();
     if(heap == nullptr) return;
-    if(heap->getAllocatableSize(0x20) < menuMiisNeeded) {
+    if(heap->getAllocatableSize(0x20) < menuMiisNeeded + menuMiisMapSize) {
         OSReport("[VK 24P] Miis 13-24: %u KiB in their heap, they load with the race\n", heap->getAllocatableSize(0x20) >> 10);
         return;
     }
     const EGG::Heap* previous = heap->BecomeCurrentHeap();
     MiiGroup* group = new(heap, 4) MiiGroup;
-    group->Init(vanillaPlayers, extraMiisTextures, heap);
+    group->Init(vanillaPlayers, extraMiisTextures | (menuMiisMapSize != 0 ? 1 << mapTexture : 0), heap);
     previous->BecomeCurrentHeap();
     extraMiis = group;
     inMenuHeap = true;
@@ -147,8 +175,10 @@ static void LoadRacerMiis() {
         OSReport("[VK 24P] Miis 13-24: %x free in MEM2, the racers keep their character\n", free);
         return;
     }
+    const u32 mapSize = MapTextureSize();
+    const bool withMap = mapSize != 0 && free >= extraMiisSize + mapSize + extraMiisMargin;
     MiiGroup* group = new(heap, 4) MiiGroup;
-    group->Init(vanillaPlayers, extraMiisTextures, heap);
+    group->Init(vanillaPlayers, extraMiisTextures | (withMap ? 1 << mapTexture : 0), heap);
     extraMiis = group;
     FillGroup(group, mgr);
     OSReport("[VK 24P] Miis 13-24: loaded %03x, %u KiB free in MEM2\n", extraMiisLoaded, heap->getAllocatableSize(4) >> 10);
@@ -177,6 +207,11 @@ static void InitSection(void* section, u32 id) {
     }
     reinterpret_cast<InitSectionFunc>(Port(0x80621e00))(section, id);
     if(raceSceneLoading) ReportRaceMemory("after the race UI");
+}
+
+//the minimap's face of a racer past 12 (MiiHeads in Race/MiscRace.cpp): only when its group has that texture
+bool HasRacerMapMii(u8 id) {
+    return HasRacerMii(id) && extraMiis->texObj[mapTexture] != nullptr;
 }
 
 Mii* RacerMiiPast12(const MiiGroup* group, u8 idx) {

@@ -45,10 +45,10 @@ const PageParams Params::uiPages[Params::uiPageCount] ={
     { USERNAMES(0), 2, 1, //Extended Teams
         { ROW(5, RADIO_EXTENDEDTEAMSENABLED, 5, 0, 2), ROW(5, RADIO_EXTENDEDTEAMSLINE, 5, 1, 2) },
         { ROW(5, SCROLLER_EXTENDEDTEAMSCOUNT, 5, 0, 4) } },
-    { USERNAMES(1), 4, 1, //Misc
+    { USERNAMES(1), 4, 2, //Misc
         { ROW(6, RADIO_PATCHES, 6, 0, 2), ROW(6, RADIO_HARDAI, 6, 1, 2), ROW(6, RADIO_GHOSTTAGS, 6, 3, 4),
           ROW(6, RADIO_SAVESTATES, 6, 4, 2) },
-        { ROW(6, SCROLLER_LANGUAGE, 6, 0, 2) } },
+        { ROW(6, SCROLLER_LANGUAGE, 6, 0, 2), ROW(6, SCROLLER_MYSTUFF, 6, 1, MYSTUFF_COUNT) } },
 };
 
 #undef ROW

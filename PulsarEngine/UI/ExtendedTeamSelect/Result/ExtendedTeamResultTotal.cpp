@@ -1,5 +1,6 @@
 #include <UI/ExtendedTeamSelect/Result/ExtendedTeamResultTotal.hpp>
 #include <MarioKartWii/Race/RaceInfo/RaceInfo.hpp>
+#include <Race/Players24/Players24.hpp>
 
 namespace Pulsar {
 namespace UI {
@@ -39,6 +40,7 @@ void ExtendedTeamResultTotal::OnInit() {
     const u32 racerCount = ExtendedTeamManager::GetRacerCount();
     for (int i = 0; i < racerCount; i++) {
         ExtendedTeamID team = ExtendedTeamManager::sInstance->GetPlayerTeam(i);
+        if (team >= TEAM_COUNT) continue;
         if (!teamPresent[team]) {
             teamCount++;
             teamPresent[team] = true;
@@ -71,7 +73,25 @@ bool ExtendedTeamResultTotal::CanEnd() {
     return false;
 }
 
+/*
+Red/blue past 12 racers: who won, as TeamVSLeaderboardTotal::FillRows (8085e9e4) writes it in
+SectionParams::lastBattleWinningTeam for the results after the set (WiFiVSResults' congratulations, 806463a0: red,
+blue, or 2 for a draw). This page replaces that one, so the value stayed at the room start's 2 and every set ended in a
+draw. The teams' points are their racers' totals, as in the columns (CtrlRaceResultExtendedTeams).
+*/
 void ExtendedTeamResultTotal::FillRows() {
+    if (!ExtendedTeamManager::IsRedBlue24()) return;
+    const RacedataScenario& scenario = Racedata::sInstance->menusScenario;
+    const u32 racerCount = ExtendedTeamManager::GetRacerCount();
+    u32 red = 0;
+    u32 blue = 0;
+    for (u32 i = 0; i < racerCount && i < ExtendedTeamManager::MAX_PLAYERS; i++) {
+        const RacedataPlayer& player = Players24::GetPlayer(scenario, i);
+        if (player.playerType == PLAYER_NONE) continue;
+        if (player.team == ::TEAM_RED) red += player.score;
+        else if (player.team == ::TEAM_BLUE) blue += player.score;
+    }
+    SectionMgr::sInstance->sectionParams->lastBattleWinningTeam = red > blue ? ::TEAM_RED : red < blue ? ::TEAM_BLUE : ::TEAM_NONE; //the game's Team, not ExtendedTeamID
 }
 
 }  // namespace UI

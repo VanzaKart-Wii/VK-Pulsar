@@ -41,7 +41,7 @@ private:
     void SetColours(u32 idx, u8 team);
     static u8 CalcTeamsArrayIdx(u32 teamsArrayIdx);
     static u32 CalcIdx(u8 teamsArrayIdx);
-    void PlaceRow24(LayoutUIControl& control, u32 idx);
+    void PlaceRows(bool is24);
     static void RotateArrow(PushButton& button, u8 team);
     static void RotateArrowPane(PushButton& button, const char* pane, u8 team);
 
@@ -49,11 +49,14 @@ private:
     PtmfHolder_2A<TeamSelect, void, PushButton&, u32> onArrowSelectHandler;
     PtmfHolder_2A<TeamSelect, void, PushButton&, u32> onArrowDeselectHandler;
     PtmfHolder_2A<TeamSelect, void, ToggleButton&, u32> onToggleButtonClick;
-    //12 rows, 24 when the host can open a 24 players room (Race/Players24): one per console there, teams[aid]
+    //12 rows, 24 in a 24 players room (Race/Players24): one per console there, teams[aid]
     static const u32 maxRows = 24;
-    u32 rowCount;
+    u32 rowCount; //made
+    u32 shownRows; //this room's, decided when the page opens
     PushButton arrows[maxRows];
     LayoutUIControl miis[maxRows];
+    PositionAndScale arrowTransforms[maxRows][4]; //as loaded, for PlaceRows
+    PositionAndScale miiTransforms[maxRows][4];
     MiiName name;
     MiiGroup* miiGroup; //take friendroom's
     u8 arrowMiiIdx[maxRows];

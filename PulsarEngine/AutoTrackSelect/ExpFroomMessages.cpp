@@ -12,8 +12,10 @@ s32 ExpFroomMessages::clickedButtonIdx = 0;
 
 //In the lobby the room hasn't started yet, so there is no context to read: a mogi turns host
 //wins off (PULSAR_HAW), and without this the host still got the track list for the first race.
+//A 24 players room with KO has no host always wins mode either (PulROOM.cpp): its tracks are voted.
 static bool IsHostWinsLobby() {
     const Settings::Mgr& settings = Settings::Mgr::Get();
+    if (Players24::IsHostingRoom24() && settings.GetSettingValue(Settings::SETTINGSTYPE_KO, SETTINGKO_ENABLED)) return false;
     return settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_HOSTWINS)
         && settings.GetSettingValue(Settings::SETTINGSTYPE_HOST, SETTINGHOST_RADIO_MOGI) == HOSTSETTING_MOGI_DISABLED;
 }

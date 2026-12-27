@@ -39,6 +39,7 @@ PageId ExpGPVSLeaderboardUpdate::GetNextPage() const {
 
         for (int i = 0; i < racerCount; i++) {
             ExtendedTeamID team = ExtendedTeamManager::sInstance->GetPlayerTeam(i);
+            if (team >= TEAM_COUNT) continue; //a racer without a team: the array stops at TEAM_COUNT - 1
             numPlayerPerTeam[team]++;
         }
 

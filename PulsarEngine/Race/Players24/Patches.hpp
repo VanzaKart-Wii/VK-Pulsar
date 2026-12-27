@@ -7,6 +7,7 @@ namespace Players24 {
 
 bool IsSupportedDisc();
 u32 Port(u32 palAddress);
+void CheckDiscId();
 bool SameInstruction(u32 palAddress, u32 palWord, u32 address, u32 word, bool dataHalf);
 inline u32 Read32(u32 address) { return *reinterpret_cast<const u32*>(address); }
 

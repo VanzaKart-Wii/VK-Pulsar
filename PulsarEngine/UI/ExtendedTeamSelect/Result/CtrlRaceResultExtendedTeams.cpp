@@ -32,7 +32,9 @@ void CtrlRaceResultExtendedTeams::InitSelf() {
 
     RacedataScenario& scenario = Racedata::sInstance->menusScenario;
     const PageId pageId = this->parentGroup->parentPage->pageId;
-    for (int i = 0; i < scenario.playerCount && i < ExtendedTeamManager::MAX_PLAYERS; i++) {
+    //The menu scenario says 12 in a 24 players room (Race/Players24/Online24.cpp)
+    const u32 racerCount = ExtendedTeamManager::GetRacerCount();
+    for (int i = 0; i < racerCount && i < ExtendedTeamManager::MAX_PLAYERS; i++) {
         if (this->IsMember(i)) {
             CtrlRaceResultTeam::Player& member = members[playerCount];
             member.playerIdx = i;
